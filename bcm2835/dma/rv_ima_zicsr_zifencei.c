@@ -380,21 +380,24 @@ riscv_build_emulator(emit_ctx *ctx)
     // if MSTATUS.MIE == 0, skip to ifetch
 
     busad $0 = Label(ctx);
-    volatile uint32_t *mie_dispatch = arena_alloc(&ARENA, 12, 256);
+    volatile uint32_t *mie_dispatch = arena_alloc(&ARENA, 16, 256);
     Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 2), bus(&RV->MSTATUS), 1);
-    Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 0), bus_(HYPER, 0x08 << 8 | HYPER_AND), 1);
-    Emit(ctx, bus_rel_fld($0, +4, FLD_NXT, 0), bus(mie_dispatch), 4);
+    Emit(ctx, bus_rel_fld($0, +4, FLD_SRC, 2), bus_(HYPER, 0x08 << 8 | HYPER_AND), 1);
+    Emit(ctx, bus_rel_fld($0, +3, FLD_SRC, 1), bus(&RV->PRIV), 1);
+    Emit(ctx, bus_rel_fld($0, +4, FLD_SRC, 1), bus_(SUPER, SUPER_Z_X4), 1);
+    Emit(ctx, bus_rel_fld($0, +5, FLD_SRC, 0), bus_(HYPER, HYPER_OR), 1);
+    Emit(ctx, bus_rel_fld($0, +7, FLD_NXT, 0), bus(mie_dispatch), 4);
     // Note: this ensures that TIME64 is always <= SYSTMR
     Emit(ctx, bus(&RV->TIMEH), (busad){ 0x7e00'3008 }, 4);
     Emit(ctx, bus(&RV->TIMEL), (busad){ 0x7e00'3004 }, 4);
-    mie_dispatch[0] = $emu_ifetch._0; // if MIE=0, then go straight to $emu_ifetch
+    mie_dispatch[0] = $emu_ifetch._0; // if MIE=0 AND PRIV=0 then go straight to $emu_ifetch
 
     // MTIE is at 1<<7, MEIE is at 1<<11
     // MIP is the same
     // EI > SI > TI (ignoring SI for now cuz single core)
 
     busad $meie_check = Label(ctx);
-    mie_dispatch[2] = $meie_check._0;
+    mie_dispatch[1] = mie_dispatch[2] = mie_dispatch[3] = $meie_check._0;
     volatile uint32_t *meie_dispatch = arena_alloc(&ARENA, 12, 256);
     Emit(ctx, bus_rel_fld($meie_check, +1, FLD_SRC, 2), bus_(&RV->MIE, 1), 1); // MEIE
     Emit(ctx, bus_rel_fld($meie_check, +2, FLD_SRC, 0), bus_(HYPER, 0x8 << 8 | HYPER_AND), 1);
@@ -416,13 +419,18 @@ riscv_build_emulator(emit_ctx *ctx)
       // PLIC_ENABLE&2 != 0
       Emit(ctx, bus_rel_fld($meie_on, +7, FLD_SRC, 2), bus(&RV->PLIC_ENABLE_0_31), 1);
       // the &2 is implied by the next block
-      Emit(ctx, bus_rel_fld($meie_on, +8, FLD_SRC, 1), bus_(HYPER, 1 << 1 | HYPER_SLL8B), 1);
+      Emit(ctx, bus_rel_fld($meie_on, +8, FLD_SRC, 1), bus_(HYPER, 1 << 8 | HYPER_SLL8B), 1);
       Emit(ctx, bus_rel_fld($meie_on, +9, FLD_SRC, 0), bus_(HYPER, HYPER_AND), 1);
       Emit(ctx, bus_rel_fld($meie_on, +10, FLD_NXT, 0), bus(meie_dispatch), 4);
       MARK(MARK_FST + 21);
 
+      //
       busad $uart_int = Label(ctx);
       meie_dispatch[1] = $uart_int._0;
+
+      Emit(ctx, bus(&RV->PLIC_CLAIM[0]), Const32(1), 4);
+      Emit(ctx, bus(&RV->PLIC_PENDING[0]), Const32(2), 4);
+      Emit(ctx, bus_(&RV->MIP, 1), Const32(1 << 3), 1);
 
       Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_MEI), 4);
@@ -437,9 +445,9 @@ riscv_build_emulator(emit_ctx *ctx)
 
     volatile uint32_t *mtie_dispatch =
       arena_alloc(&ARENA, 132, 256); // can merge with mstatus_mie_skip
-    Emit(ctx, bus_rel_fld($meie_check, +1, FLD_SRC, 2), bus_(&RV->MIE, 0), 1); // MEIE
-    Emit(ctx, bus_rel_fld($meie_check, +2, FLD_SRC, 0), bus_(HYPER, 0x80 << 8 | HYPER_AND), 1);
-    Emit(ctx, bus_rel_fld($meie_check, +3, FLD_NXT, 0), bus(mtie_dispatch), 4);
+    Emit(ctx, bus_rel_fld($mtie_check, +1, FLD_SRC, 2), bus_(&RV->MIE, 0), 1); // MTIE
+    Emit(ctx, bus_rel_fld($mtie_check, +2, FLD_SRC, 0), bus_(HYPER, 0x80 << 8 | HYPER_AND), 1);
+    Emit(ctx, bus_rel_fld($mtie_check, +3, FLD_NXT, 0), bus(mtie_dispatch), 4);
     MARK(MARK_FST + 30);
 
     {
@@ -461,6 +469,9 @@ riscv_build_emulator(emit_ctx *ctx)
 
       busad $mtie_int = Label(ctx);
       mtie_dispatch[1] = $mtie_int._0;
+
+      // MIP.MTIP=1
+      Emit(ctx, bus_(&RV->MIP, 0), Const32(1 << 7), 1);
 
       Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_MTI), 4);
@@ -1411,7 +1422,7 @@ riscv_build_emulator(emit_ctx *ctx)
       for (int i = 0; i < trie3_len / 4; i++)
         trie3_p[i] = $load_access_fault._0;
 
-      busad $lw_wb_ctrl = bus_rel_fld($lw_wb,+0,FLD_SRC,0);
+      busad $lw_wb_ctrl = bus_rel_fld($lw_wb, +0, FLD_SRC, 0);
 
       // busad $pending__0_31;
       // busad $enable0__0_31;
@@ -1561,7 +1572,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
       busad $lw_normal = Label(ctx);
       // Add(ctx, 4, bus_rel_fld($lw_wb, +0, FLD_SRC, 0), bus(rs1), bus(rs2));
-      Emit(ctx, bus_rel_fld($lw_wb,+0,FLD_SRC,0), bus(lw_addr), 4);
+      Emit(ctx, bus_rel_fld($lw_wb, +0, FLD_SRC, 0), bus(lw_addr), 4);
       Branch(ctx, $lw_wb);
 
 
@@ -1801,25 +1812,25 @@ riscv_build_emulator(emit_ctx *ctx)
       for (int i = 0; i < trie3_len / 4; i++)
         trie3_p[i] = $store_access_fault._0;
 
-      busad $store_ctrl = bus_rel_fld($sw_store,+0,FLD_DST,0);
+      busad $store_ctrl = bus_rel_fld($sw_store, +0, FLD_DST, 0);
 
       // -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0-
-      
+
       // busad $sw_normal = Label(ctx);
       // Add(ctx, 4, bus_rel_fld($sw_store, +0, FLD_DST, 0), bus(rs1), bus(rs2));
       // Branch(ctx, $sw_store);
 
-#define mmio_passthru_32(label, k) \
-  label = Label(ctx); \
+#define mmio_passthru_32(label, k)       \
+  label = Label(ctx);                    \
   Emit(ctx, $store_ctrl, Const32(k), 4); \
   Branch(ctx, $sw_store);
-#define mmio_passthru_ad(label, ad) \
-  label = Label(ctx); \
+#define mmio_passthru_ad(label, ad)       \
+  label = Label(ctx);                     \
   Emit(ctx, $store_ctrl, ConstAd(ad), 4); \
   Branch(ctx, $sw_store);
 
       // ---- ACLINT ----
-      
+
       busad $mtimelo, $mtimehi, $mtimecmplo, $mtimecmphi;
 
       mmio_passthru_32($mtimelo, 0x7e00'3004);
@@ -1856,7 +1867,7 @@ riscv_build_emulator(emit_ctx *ctx)
       $claim0 = Label(ctx);
       // IF CLAIM = 1, then set PENDING[0].1 = 0, MIP.MEIP = 0
       Emit(ctx, bus(&RV->PLIC_PENDING[0]), bus(ZERO), 1);
-      Emit(ctx, bus_(&RV->MIP,1), bus(ZERO), 1);
+      Emit(ctx, bus_(&RV->MIP, 1), bus(ZERO), 1);
       Branch(ctx, $all_ret_pcnext);
 
       // ---- PL011 ----
@@ -1899,7 +1910,7 @@ riscv_build_emulator(emit_ctx *ctx)
 #undef mmio_passthru_ad
 
       // -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0-
-      
+
 #define set_t3(page, byte_address, label) trie3_p[(page * 0x100 + byte_address) >> 2] = label._0
 #define set_t3_prio(n, label) trie3_p[((n * 4) + (T3_PRIO_0 * 0x100)) >> 2] = label._0;
 
@@ -1965,44 +1976,44 @@ riscv_build_emulator(emit_ctx *ctx)
       }
 
       {
-        volatile uint32_t *sw_mmio_branch_aligned = arena_alloc(&ARENA,8,256);
+        volatile uint32_t *sw_mmio_branch_aligned = arena_alloc(&ARENA, 8, 256);
         sw_mmio_branch_aligned[0] = $store_align_fault._0;
         sw_mmio_branch_aligned[1] = $sw_trie_load._0;
 
         $sw_mmio = Label(ctx);
 
-        Emit(ctx, bus_rel_fld($sw_mmio, +1, FLD_SRC, 1), bus_(sw_addr,0), 1);
-        Emit(ctx, bus_rel_fld($sw_mmio,+2,FLD_SRC,0), bus_(SUPER,SUPER_4DIV_X4), 1);
-        Emit(ctx, bus_rel_fld($sw_mmio,+3,FLD_NXT,0), bus(sw_mmio_branch_aligned), 4);
+        Emit(ctx, bus_rel_fld($sw_mmio, +1, FLD_SRC, 1), bus_(sw_addr, 0), 1);
+        Emit(ctx, bus_rel_fld($sw_mmio, +2, FLD_SRC, 0), bus_(SUPER, SUPER_4DIV_X4), 1);
+        Emit(ctx, bus_rel_fld($sw_mmio, +3, FLD_NXT, 0), bus(sw_mmio_branch_aligned), 4);
         MARK(MARK_STORE + 80);
       }
 
       $sw = Label(ctx);
       {
-        volatile uint8_t *dispatch_sw = MonomorphizeOn(0, arena_alloc(&ARENA,256,256));
-        volatile uint32_t *dispatch_sw_map = arena_alloc(&ARENA,8,256);
+        volatile uint8_t *dispatch_sw = MonomorphizeOn(0, arena_alloc(&ARENA, 256, 256));
+        volatile uint32_t *dispatch_sw_map = arena_alloc(&ARENA, 8, 256);
 
-        memset((void*)dispatch_sw_map, 4, 256);
+        memset((void *)dispatch_sw, 4, 256);
         dispatch_sw[0] = 0;
         dispatch_sw_map[0] = $sw_mmio._0;
         dispatch_sw_map[1] = $sw_normal._0;
         Add(ctx, 4, bus(sw_addr), bus(rs1), bus(rs2));
 
         busad $sw_switcher = Label(ctx);
-        Emit(ctx, bus_rel_fld($sw_switcher,+1,FLD_SRC,0), bus_(sw_addr,3), 1);
-        Emit(ctx, bus_rel_fld($sw_switcher,+2,FLD_SRC,0), bus(dispatch_sw), 1);
-        Emit(ctx, bus_rel_fld($sw_switcher,+3,FLD_NXT,0), bus(dispatch_sw_map), 4);
+        Emit(ctx, bus_rel_fld($sw_switcher, +1, FLD_SRC, 0), bus_(sw_addr, 3), 1);
+        Emit(ctx, bus_rel_fld($sw_switcher, +2, FLD_SRC, 0), bus(dispatch_sw), 1);
+        Emit(ctx, bus_rel_fld($sw_switcher, +3, FLD_NXT, 0), bus(dispatch_sw_map), 4);
         MARK(MARK_STORE + 70);
       }
     }
 
     volatile uint32_t *dispatch_store = arena_alloc(&ARENA, 256, 256);
-    for(int i = 0;i < 64;i++)
-        dispatch_store[i] = $illegal._0;
+    for (int i = 0; i < 64; i++)
+      dispatch_store[i] = $illegal._0;
     dispatch_store[0] = $sb._0;
     dispatch_store[1] = $sh._0;
     dispatch_store[2] = $sw._0;
-    
+
     $alu_store = Label(ctx);
     busad $A = Label(ctx);
     EmitStridedWith(ctx,
@@ -2014,19 +2025,37 @@ riscv_build_emulator(emit_ctx *ctx)
                     30,
                     0);
     Emit(ctx, bus_rel_fld($A, +3, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_A_FUNCT3_X4), 1);
-    Emit(ctx, bus_rel_fld($A, +4, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
-    Emit(ctx, bus_rel_fld($A, +9, FLD_NXT, 0), bus(dispatch_store), 4);
-    Emit(ctx, bus(rin), bus(RV->REGS), 4);
+    Emit(ctx, bus_rel_fld($A, +11, FLD_SRC, 2), bus_(HYPER, HYPERV_OP_C_S_IMM12__4_0), 1); // +2
+    // Emit(ctx, bus_rel_fld($A, +4, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
+    Emit(ctx, bus_rel_fld($A, +13, FLD_NXT, 0), bus(dispatch_store), 4); // +3
+    // Emit(ctx, bus(rin), bus(RV->REGS), 4);
 
     busad $B = Label(ctx);
-    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
-    Emit(ctx, bus_rel_fld($B, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
-    Emit(ctx, bus(rs1), bus(RV->REGS), 4);
+    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);       // +4
+    Emit(ctx, bus_rel_fld($B, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1); // +5
+    Emit(ctx, bus(rs1), bus(RV->REGS), 4);                                          // +6
 
     busad $C = Label(ctx);
     Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
-    assert(At(ctx, bus_rel_cb($A, +9)));
-    Emit(ctx, bus(rs2), bus_(HYPER, HYPERV_OP_IMM12_SEXTW), 4);
+    Emit(ctx, bus_rel_fld($C, +5, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_C_RS2_X4), 1); // +8
+
+    EmitStridedWith(ctx,
+                    TI_DST_INC | TI_2DMODE,
+                    bus_rel_fld($C, +3, FLD_SRC, 1),
+                    bus_(&RV_Decoder.inst, 3),
+                    2,
+                    1,
+                    95,
+                    0);
+    Emit(
+      ctx, bus_rel_fld($C, +4, FLD_SRC, 1), bus_(SUPER, SUPERV_OP_C_S_IMM12__11_5), 1); // +10//+3
+    assert(At(ctx, bus_rel_cb($A, +10)));
+    Emit(ctx, bus_(rs2, 0), bus_(HYPER, HYPER_OR), 1); // A+11//C+4
+    Emit(ctx, bus(rin), bus(RV->REGS), 4);             // A+12//C+5
+
+    Emit(ctx, bus_(rs2, 1), bus_(SUPER, SUPERV_OP_C_S_IMM12__11_5 + 1), 3); // A+13//+6
+
+    // Emit(ctx, bus(rs2), bus_(HYPER, HYPERV_OP_IMM12_SEXTW), 4);
   }
 
 

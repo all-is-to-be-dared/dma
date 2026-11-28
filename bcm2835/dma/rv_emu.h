@@ -142,6 +142,8 @@ enum {
   HYPERV_OP_C_CSR32 = 0x9c, // 4
   HYPERV_OP_C_ENV0 = 0xa4, // 1
   HYPERV_PLIC_PRIO_X4 = 0xa5, // 1
+
+  HYPERV_OP_C_S_IMM12__4_0 = 0xa6, // 1
 };
 enum {
   SUPERV_RegisterMapWrite = 0x80,
@@ -156,6 +158,13 @@ enum {
   SUPERV_Amo_Funct5x4 = 0x8a, // 1
   SUPERV_IsMmioAddrFromHiByteX4 = 0x8b, // 1
   SUPERV_HandleMPIEOnMRET = 0x8c, // 1
+
+  // 8d, 8e, 8f
+
+  // extract 11:5
+  // put the upper four bits in the low position of the second byte, the lower three bits in the high
+  // position of the first byte, other two bytes are SEXT
+  SUPERV_OP_C_S_IMM12__11_5 = 0x90, // 4
 };
 
 enum {

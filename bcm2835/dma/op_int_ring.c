@@ -15,10 +15,13 @@ INITIALIZER(4div)
 
 
 
-INITIALIZER(nz)
+INITIALIZER(znz)
 {
   for(uint16_t i=0;i<256;i++)
     SUPER[i<<8|SUPER_NZ_X4] = i ? 4 : 0;
+
+  for(uint16_t i=0;i<256;i++)
+    SUPER[i<<8|SUPER_Z_X4] = i ? 0 : 4;
 }
 
 
