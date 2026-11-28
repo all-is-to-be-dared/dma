@@ -58,6 +58,8 @@ enum {
   SUPER_SEXTB = 0x0b, // 1
   // gives 4 if x | 4, 0 otherwise
   SUPER_4DIV_X4 = 0x0c, // 1
+  // gives 4 if x != 0, 0 otherwise
+  SUPER_NZ_X4 = 0x0d, // 1
 
   // 80 onwards are taken for RV
 };

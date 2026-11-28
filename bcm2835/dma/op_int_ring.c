@@ -15,6 +15,15 @@ INITIALIZER(4div)
 
 
 
+INITIALIZER(nz)
+{
+  for(uint16_t i=0;i<256;i++)
+    SUPER[i<<8|SUPER_NZ_X4] = i ? 4 : 0;
+}
+
+
+
+
 INITIALIZER(mul)
 {
   for (uint16_t b = 0; b < 256; b++)

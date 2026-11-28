@@ -54,9 +54,9 @@ csr_read_ptr(uint32_t csr)
     case 0x344:
       return &RV->MIP;
     case 0xb00:
-      return &RV->CYCLEL;
+      return &RV->TIMEL;
     case 0xb80:
-      return &RV->CYCLEH;
+      return &RV->TIMEH;
     case 0xc00:
       return &RV->CYCLEL;
     case 0xc01:
@@ -165,7 +165,7 @@ INITIALIZER(rv_decode)
   }
 
   for (size_t i = 0; i < 256; i++)
-    SUPER[i << 8 | SUPERV_OP5_MASK] = (i & 3) == 3 ? i & 0x7c : 0b111'1110;
+    SUPER[i << 8 | SUPERV_OP5_MASK] = (i & 3) == 3 ? i & 0x7c : 0b111'1100;
 
   for (size_t i = 0; i < 256; i++)
     SUPER[i << 8 | SUPERV_Amo_Funct5x4] = (i & 0xf8) >> 1;
@@ -194,8 +194,12 @@ INITIALIZER(rv_custom_ops)
 {
   for (size_t i = 0; i < 256; i++)
     SUPER[i << 8 | SUPERV_HandleMPIEOnTrap] = (i & 0x77) | ((i & (1 << 3)) << 4);
-  for (size_t i = 0;i < 256; i++)
+  for (size_t i = 0; i < 256; i++)
     SUPER[i << 8 | SUPERV_HandleMPIEOnMRET] = (i & 0x77) | ((i & (1 << 7)) >> 4) | (1 << 7);
+
+  for (size_t prio = 0; prio < 256; prio++)
+    for (size_t thresh = 0; thresh < 256; thresh++)
+      HYPER[prio << 16 | thresh << 8 | HYPERV_PLIC_PRIO_X4] = prio > thresh ? 4 : 0;
 }
 
 INITIALIZER(bcc_parts)
@@ -286,8 +290,8 @@ RVTrapEntry(emit_ctx *ctx)
        bus_rel_fld($trap_save_priv, +4, FLD_SRC, 2),
        bus_(HYPER, MSTATUS_BYTE1_MPP_MASK << 8 | HYPER_BIC),
        1);
-  Emit(ctx, bus_rel_fld($trap_save_priv, +3, FLD_SRC,2), bus(&RV->PRIV), 1);
-  Emit(ctx, bus_rel_fld($trap_save_priv, +4, FLD_SRC, 1), bus_(HYPER,3<<8|HYPER_SLL8B), 1);
+  Emit(ctx, bus_rel_fld($trap_save_priv, +3, FLD_SRC, 2), bus(&RV->PRIV), 1);
+  Emit(ctx, bus_rel_fld($trap_save_priv, +4, FLD_SRC, 1), bus_(HYPER, 3 << 8 | HYPER_SLL8B), 1);
   Emit(ctx, bus_(&RV->MSTATUS, 1), bus_(HYPER, HYPER_OR), 1);
   Emit(ctx, bus(&RV->PRIV), Const32(RV_PRIV_M), 4);
 
@@ -317,6 +321,7 @@ riscv_build_emulator(emit_ctx *ctx)
   // --- Instruction fetcher
   {
     $emu_ifetch = Label(ctx);
+    Inc(ctx, 8, bus(&RV->CYCLE64), bus(&RV->CYCLE64));
 
     busad $ifetch_load = Label(ctx);
     Emit(ctx, bus_rel_fld($ifetch_load, +1, FLD_SRC, 0), bus(&RV->PC), 4);
@@ -359,36 +364,113 @@ riscv_build_emulator(emit_ctx *ctx)
 
     $all_ret_direct = Label(ctx);
 
-    Inc(ctx, 8, bus(&RV->CYCLE64), bus(&RV->CYCLE64));
-    // The time increment for the timer is not defined by the spec; therefore! this is (mostly) ok
-    // TODO: Actually, we can just hook this into the system timer? Although this may cause problems
-    //       for Linux because it has expectations about clock rate.
-    // EDIT: Indeed hooking it into the system timer.
-    // Inc(ctx, 8, bus(&RV->TIMER64), bus(&RV->TIMER64));
-
-    // --- SUBSECTION: Debug timeout
-    //
-    // debug_limit_b = RV->DEBUG_CYCLE_LIMIT == ZERO XXX (ICF_X4|ICF_INV)
-    // debug_ge_b = RV->CYCLE >= RV->DEBUG_CYCLE_LIMIT XXX (ICF_X4)
-    // debug_stop_b = And(1, debug_limit_b, debug_ge_b)
-    // $debug_timeout_src_patch = LABEL
-    // Emit(REL($debug_timeout_src_patch,+1,FLD_SRC,0), debug_stop_b, 1)
-    // $debug_timeout_dispatch = LABEL
-    // Emit(REL($debug_timeout_dispatch,+1,FLD_NXT,0), bus(DEBUG_TIMEOUT_SWITCH), 4)
-    // MARK(MARK_FST+4)
-    // DEBUG_TIMEOUT_SWITCH[1] = LABEL
-    // Emit(RV_Decoder.EMU_STATE, _EMU_STATE_DEBUG_TIMEOUT, 4)
-    // End()
-    // DEBUG_TIMEOUT_SWITCH[0] = LABEL
-
     // --- SUBSECTION: Interrupt controller
     //  1. External interrupts (UART)
     //  2. Internal interrupts (Timer)
     // Fall-through is $emu_ifetch
-
     // TODO: also CSR write handling?
-    
-    Branch(ctx, $emu_ifetch);
+
+    // 1. IF [[ UARTMIS != 0 and PLIC_PRIORITY[1] > PLIC_THRESHOLD0 and PLIC_ENABLE & 2 != 0 ]]
+    //      and MIE.MEIE == 1 and MSTATUS.MIE == 1
+    //    THEN set CLAIM0=1, PENDING=2, MIP.MEIP=1, and vector
+    // 2. IF [[ MTIME >= MTIMECMP ]] and MIE.MTIE == 1 and MSTATUS.MIE == 1
+    //    THEN set MIP.MTIP=1, and vector
+    // Note that in order to fulfill the CSR spec that says 'TIMEL/TIMEH' are a shallow copy of the
+    // memory-mapped registers, we should copy from SYSTMR_BASE+4 to TIME64
+    // if MSTATUS.MIE == 0, skip to ifetch
+
+    busad $0 = Label(ctx);
+    volatile uint32_t *mie_dispatch = arena_alloc(&ARENA, 12, 256);
+    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 2), bus(&RV->MSTATUS), 1);
+    Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 0), bus_(HYPER, 0x08 << 8 | HYPER_AND), 1);
+    Emit(ctx, bus_rel_fld($0, +4, FLD_NXT, 0), bus(mie_dispatch), 4);
+    // Note: this ensures that TIME64 is always <= SYSTMR
+    Emit(ctx, bus(&RV->TIMEH), (busad){ 0x7e00'3008 }, 4);
+    Emit(ctx, bus(&RV->TIMEL), (busad){ 0x7e00'3004 }, 4);
+    mie_dispatch[0] = $emu_ifetch._0; // if MIE=0, then go straight to $emu_ifetch
+
+    // MTIE is at 1<<7, MEIE is at 1<<11
+    // MIP is the same
+    // EI > SI > TI (ignoring SI for now cuz single core)
+
+    busad $meie_check = Label(ctx);
+    mie_dispatch[2] = $meie_check._0;
+    volatile uint32_t *meie_dispatch = arena_alloc(&ARENA, 12, 256);
+    Emit(ctx, bus_rel_fld($meie_check, +1, FLD_SRC, 2), bus_(&RV->MIE, 1), 1); // MEIE
+    Emit(ctx, bus_rel_fld($meie_check, +2, FLD_SRC, 0), bus_(HYPER, 0x8 << 8 | HYPER_AND), 1);
+    Emit(ctx, bus_rel_fld($meie_check, +3, FLD_NXT, 0), bus(meie_dispatch), 4);
+    MARK(MARK_FST + 10);
+
+    {
+      busad $meie_on = Label(ctx);
+      meie_dispatch[2] = $meie_on._0;
+      // PRIO1 > THRESHOLD0
+      Emit(ctx, bus_rel_fld($meie_on, +2, FLD_SRC, 1), bus(&RV->PLIC_THRESHOLD[0]), 1);
+      Emit(ctx, bus_rel_fld($meie_on, +2, FLD_SRC, 2), bus(&RV->PLIC_PRIO[1]), 1);
+      Emit(ctx, bus_rel_fld($meie_on, +5, FLD_SRC, 2), bus_(HYPER, HYPERV_PLIC_PRIO_X4), 1);
+      // UARTMIS != 0. Going to be very very naughty. Linux doesn't use IMSC bits 8-10, so we're
+      // only going to check the lower byte.
+      Emit(ctx, bus_rel_fld($meie_on, +4, FLD_SRC, 1), (busad){ 0x7e20'10'40 }, 1);
+      Emit(ctx, bus_rel_fld($meie_on, +5, FLD_SRC, 1), bus_(SUPER, SUPER_NZ_X4), 1);
+      Emit(ctx, bus_rel_fld($meie_on, +8, FLD_SRC, 2), bus_(HYPER, HYPER_AND), 1);
+      // PLIC_ENABLE&2 != 0
+      Emit(ctx, bus_rel_fld($meie_on, +7, FLD_SRC, 2), bus(&RV->PLIC_ENABLE_0_31), 1);
+      // the &2 is implied by the next block
+      Emit(ctx, bus_rel_fld($meie_on, +8, FLD_SRC, 1), bus_(HYPER, 1 << 1 | HYPER_SLL8B), 1);
+      Emit(ctx, bus_rel_fld($meie_on, +9, FLD_SRC, 0), bus_(HYPER, HYPER_AND), 1);
+      Emit(ctx, bus_rel_fld($meie_on, +10, FLD_NXT, 0), bus(meie_dispatch), 4);
+      MARK(MARK_FST + 21);
+
+      busad $uart_int = Label(ctx);
+      meie_dispatch[1] = $uart_int._0;
+
+      Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
+      Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_MEI), 4);
+      Emit(ctx, bus(&RV->MTVAL), bus(ZERO), 4);
+      Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
+      RVTrapEntry(ctx);
+      Branch(ctx, $emu_ifetch);
+    }
+
+    busad $mtie_check = Label(ctx);
+    meie_dispatch[0] = $mtie_check._0;
+
+    volatile uint32_t *mtie_dispatch =
+      arena_alloc(&ARENA, 132, 256); // can merge with mstatus_mie_skip
+    Emit(ctx, bus_rel_fld($meie_check, +1, FLD_SRC, 2), bus_(&RV->MIE, 0), 1); // MEIE
+    Emit(ctx, bus_rel_fld($meie_check, +2, FLD_SRC, 0), bus_(HYPER, 0x80 << 8 | HYPER_AND), 1);
+    Emit(ctx, bus_rel_fld($meie_check, +3, FLD_NXT, 0), bus(mtie_dispatch), 4);
+    MARK(MARK_FST + 30);
+
+    {
+      busad $mtie_activate = Label(ctx);
+      Emit(ctx, bus_rel_fld($mtie_activate, +1, FLD_NXT, 0), bus(mtie_dispatch), 4);
+      MARK(MARK_FST + 31);
+
+      busad $mtie_on = Label(ctx);
+      mtie_dispatch[2] = $mtie_on._0;
+
+      // MTIME >= MTIMECMP
+      Geu(ctx,
+          8,
+          bus_rel_fld($mtie_activate, +0, FLD_SRC, 0),
+          bus(&RV->TIME64),
+          bus(&RV->MTIMECMP64),
+          ICF_X4);
+      Branch(ctx, $mtie_activate);
+
+      busad $mtie_int = Label(ctx);
+      mtie_dispatch[1] = $mtie_int._0;
+
+      Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
+      Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_MTI), 4);
+      Emit(ctx, bus(&RV->MTVAL), bus(ZERO), 4);
+      Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
+      RVTrapEntry(ctx);
+      Branch(ctx, $emu_ifetch);
+    }
+
+    mtie_dispatch[0] = $emu_ifetch._0;
   }
 
   // --- SECTION: Illegal instruction handling
@@ -498,8 +580,8 @@ riscv_build_emulator(emit_ctx *ctx)
     // Write out HYPER | ((0xff_ff_f0_00 & jal) >> 12) << 4
     Emit(ctx, bus_rel_fld($jal_wb, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
     busad $3 = Label(ctx);
-    Emit(ctx, bus_rel_fld($3,+1,FLD_SRC,2), bus_(&RV_Decoder.inst, 1), 1);
-    Emit(ctx, bus_rel_fld($jal_wb, +1, FLD_SRC, 0), bus_(HYPER, 0xf0<<8|HYPER_AND), 1);
+    Emit(ctx, bus_rel_fld($3, +1, FLD_SRC, 2), bus_(&RV_Decoder.inst, 1), 1);
+    Emit(ctx, bus_rel_fld($jal_wb, +1, FLD_SRC, 0), bus_(HYPER, 0xf0 << 8 | HYPER_AND), 1);
     // And(ctx, 1, bus_rel_fld($jal_wb, +1, FLD_SRC, 0), bus_(&RV_Decoder.inst, 0), Const8(0xf0));
     Branch(ctx, $jal_wb);
   }
@@ -795,7 +877,7 @@ riscv_build_emulator(emit_ctx *ctx)
 #define dispatch_reg_arith(f3, f7, lbl)                                               \
   static_assert((f7 & 0xc0) == 0,                                                     \
                 "current dispatch_reg_ar doesn't handle f7 with upper 2 bits set_w"); \
-  dispatch_reg_ar[(f3<<2 | f7)] = lbl._0;
+  dispatch_reg_ar[(f3 << 2 | f7)] = lbl._0;
 
     dispatch_reg_arith(0, 0, $add);
     dispatch_reg_arith(0, 0, $add);
@@ -847,8 +929,8 @@ riscv_build_emulator(emit_ctx *ctx)
       _funct3_loader->dst_addr = bus_rel_fld($2, +2, FLD_SRC, 1);
       Emit(ctx, bus_rel_fld($2, +3, FLD_SRC, 2), bus_(HYPER, HYPER_OR), 1);
       Emit(ctx, bus_rel_fld($2, +4, FLD_SRC, 0), bus_(HYPER, (2 << 8) | HYPER_SLL8B), 1);
-      cblk *_dispatch_loader = Emit(ctx, bus_null(), bus(dispatch_reg_ar), 4);  // $2+4
-      Emit(ctx, bus_rel_fld($2, +6, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2); // $2+5
+      cblk *_dispatch_loader = Emit(ctx, bus_null(), bus(dispatch_reg_ar), 4);       // $2+4
+      Emit(ctx, bus_rel_fld($2, +6, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);      // $2+5
       cblk *_rs2_loader = Emit(ctx, bus_null(), bus_(HYPER, HYPERV_OP_C_RS2_X4), 1); // $2+6
 
       busad $3 = Label(ctx);
@@ -1114,7 +1196,7 @@ riscv_build_emulator(emit_ctx *ctx)
       Branch(ctx, $amominmaxw_ld);
     }
 
-    for(int i = 0;i<64;i++)
+    for (int i = 0; i < 64; i++)
       dispatch_amo[i] = $illegal._0;
 
     dispatch_amo[0x00] = $amoaddw._0;
@@ -1248,12 +1330,20 @@ riscv_build_emulator(emit_ctx *ctx)
       RVTrapEntry(ctx);
       Branch(ctx, $emu_ifetch);
 
+      busad $load_align_fault = Label(ctx);
+      Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
+      Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_LOAD_ADDRESS_MISALIGNED), 4);
+      Emit(ctx, bus(&RV->MTVAL), bus(lw_addr), 4);
+      Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
+      RVTrapEntry(ctx);
+      Branch(ctx, $emu_ifetch);
+
       // This is a radix trie to match on MMIO addresses.
 
       static volatile alignas(256) uint8_t trie2_badtrie[256];
       volatile uint32_t *trie3_badtrie_map = arena_alloc(&ARENA, 256, 256);
-      memset((uint8_t *)trie2_badtrie, 0, 256);
-      for(int i = 0;i<64;i++)
+      memset((void *)trie2_badtrie, 0, 256);
+      for (int i = 0; i < 64; i++)
         trie3_badtrie_map[i] = $load_access_fault._0;
 
       uint8_t *trie1, *trie2;
@@ -1289,11 +1379,11 @@ riscv_build_emulator(emit_ctx *ctx)
       trie2[0x0'bf] = 0x04; // mtime page
       for (int i = 0; i < 16; i++)
         trie2[0x1'00 + i] = 0xc + (i) * 0x04; // prio page 0
-      trie2[0x1'10] = 0x4c;                       // pending
-      trie2[0x1'20] = 0x50;                       // enable
-      trie2[0x2'00] = 0x54;                       // threshold and claim 0
-      trie2[0x3'00] = 0x58;                       // pl011 registers
-      trie2[0x3'0f] = 0x5c;                       // pl011 ID registers
+      trie2[0x1'10] = 0x4c;                   // pending
+      trie2[0x1'20] = 0x50;                   // enable
+      trie2[0x2'00] = 0x54;                   // threshold and claim 0
+      trie2[0x3'00] = 0x58;                   // pl011 registers
+      trie2[0x3'0f] = 0x5c;                   // pl011 ID registers
 
       // --- --- TRIE LEVEL 3 (MASK 0x00_00_ff)
 
@@ -1316,12 +1406,12 @@ riscv_build_emulator(emit_ctx *ctx)
       trie3_p = arena_alloc(&ARENA, trie3_len, 256);
       trie2_map[0] = bus(trie3_badtrie_map)._0;
       for (int i = 1; i < 24; i++)
-        trie2_map[i] = bus(trie3_p + (i-1) * (0x1'00 >> 2))._0;
+        trie2_map[i] = bus(trie3_p + (i - 1) * (0x1'00 >> 2))._0;
 
       for (int i = 0; i < trie3_len / 4; i++)
         trie3_p[i] = $load_access_fault._0;
 
-      busad $lw_wb_ctrl = $lw_wb_ctrl;
+      busad $lw_wb_ctrl = bus_rel_fld($lw_wb,+0,FLD_SRC,0);
 
       // busad $pending__0_31;
       // busad $enable0__0_31;
@@ -1470,7 +1560,8 @@ riscv_build_emulator(emit_ctx *ctx)
 #undef set_t3
 
       busad $lw_normal = Label(ctx);
-      Add(ctx, 4, bus_rel_fld($lw_wb, +0, FLD_SRC, 0), bus(rs1), bus(rs2));
+      // Add(ctx, 4, bus_rel_fld($lw_wb, +0, FLD_SRC, 0), bus(rs1), bus(rs2));
+      Emit(ctx, bus_rel_fld($lw_wb,+0,FLD_SRC,0), bus(lw_addr), 4);
       Branch(ctx, $lw_wb);
 
 
@@ -1504,7 +1595,7 @@ riscv_build_emulator(emit_ctx *ctx)
       // 2. If (addr & 3) != 0, we are allowed to crash out (we pick mcause=4).
       {
         volatile uint32_t *lw_mmio_branch_good = arena_alloc(&ARENA, 8, 256);
-        lw_mmio_branch_good[0] = $load_access_fault._0;
+        lw_mmio_branch_good[0] = $load_align_fault._0;
         lw_mmio_branch_good[1] = $lw_trie_load._0;
 
         $lw_mmio = Label(ctx);
@@ -1592,6 +1683,350 @@ riscv_build_emulator(emit_ctx *ctx)
   //
   // s<size> <rd>, <simm12>(<rs1>)
   {
+    volatile uint32_t *rin = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+
+    busad $sb, $sh, $sw;
+
+    {
+      busad $sb_store = Label(ctx);
+      Emit(ctx, bus_null(), bus(rin), 1);
+      Branch(ctx, $all_ret_pcnext);
+      $sb = Label(ctx);
+      Add(ctx, 4, bus_rel_fld($sb_store, +0, FLD_DST, 0), bus(rs1), bus(rs2));
+      Branch(ctx, $sb_store);
+    }
+
+    {
+      busad $sh_store = Label(ctx);
+      Emit(ctx, bus_null(), bus(rin), 2);
+      Branch(ctx, $all_ret_pcnext);
+      $sh = Label(ctx);
+      Add(ctx, 4, bus_rel_fld($sh_store, +0, FLD_DST, 0), bus(rs1), bus(rs2));
+      Branch(ctx, $sh_store);
+    }
+
+    {
+      // Address being stored to
+      volatile uint32_t *sw_addr = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+
+      busad $sw_store = Label(ctx);
+      Emit(ctx, bus_null(), bus(rin), 4);
+      Branch(ctx, $all_ret_pcnext);
+
+      // Store/AMO access fault if bad MMIO occurs
+      busad $store_access_fault = Label(ctx);
+      Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
+      Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_STORE_AMO_ACCESS), 4);
+      Emit(ctx, bus(&RV->MTVAL), bus(sw_addr), 4);
+      Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
+      RVTrapEntry(ctx);
+      Branch(ctx, $emu_ifetch);
+
+      busad $store_align_fault = Label(ctx);
+      Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
+      Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_STORE_AMO_ADDRESS_MISALIGNED), 4);
+      Emit(ctx, bus(&RV->MTVAL), bus(sw_addr), 4);
+      Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
+      RVTrapEntry(ctx);
+      Branch(ctx, $emu_ifetch);
+
+      static volatile alignas(256) uint8_t trie2_badtrie[256];
+      volatile uint32_t *trie3_badtrie_map = arena_alloc(&ARENA, 256, 256);
+      memset((void *)trie2_badtrie, 0, 256);
+      for (int i = 0; i < 64; i++)
+        trie3_badtrie_map[i] = $store_access_fault._0;
+
+      uint8_t *trie1, *trie2;
+      uint32_t *trie1_map, *trie2_map;
+      uint32_t *trie3_p;
+
+      // --- --- TRIE LEVEL 1 (MASK 0xff_00_00)
+
+      trie1 = arena_alloc(&ARENA, 256, 256);
+      trie1_map = arena_alloc(&ARENA, 20, 32);
+      uint8_t trie1_map_antimodulus = 0xff & (uintptr_t)trie1_map;
+      memset(trie1, trie1_map_antimodulus + 0x00, 256);
+      trie1[0x10] = trie1_map_antimodulus + 0x04;
+      trie1[0x40] = trie1_map_antimodulus + 0x08;
+      trie1[0x60] = trie1_map_antimodulus + 0x0c;
+      trie1[0x80] = trie1_map_antimodulus + 0x10;
+
+      // --- --- TRIE LEVEL 2 (MASK 0x00_ff_00)
+
+      enum
+      {
+        trie2_len = 4 * 256,
+      };
+      trie2 = arena_alloc(&ARENA, trie2_len, 256);
+      trie2_map = arena_alloc(&ARENA, 0x60, 256);
+
+      trie1_map[0] = bus(trie2_badtrie)._0;
+      for (int i = 0; i < 4; i++)
+        trie1_map[1 + i] = bus(trie2 + i * 0x1'00)._0;
+
+      memset(trie2, 0, 256 * 4);
+      trie2[0x0'40] = 0x08; // mtimecmp page
+      trie2[0x0'bf] = 0x04; // mtime page
+      for (int i = 0; i < 16; i++)
+        trie2[0x1'00 + i] = 0xc + (i) * 0x04; // prio page 0
+      trie2[0x1'10] = 0x4c;                   // pending
+      trie2[0x1'20] = 0x50;                   // enable
+      trie2[0x2'00] = 0x54;                   // threshold and claim 0
+      trie2[0x3'00] = 0x58;                   // pl011 registers
+      trie2[0x3'0f] = 0x5c;                   // pl011 ID registers
+
+      // --- --- TRIE LEVEL 3 (MASK 0x00_00_ff)
+
+      enum
+      {
+        T3_MTIME = 0,
+        T3_MTIMECMP = 1,
+        T3_PRIO_0 = 2,
+        T3_PRIO_15 = 17,
+        T3_PENDING = 18,
+        T3_ENABLE_01 = 19,
+        T3_CONTEXT0 = 20,
+        T3_UARTBASE = 21,
+        T3_UARTID = 22,
+      };
+      enum
+      {
+        trie3_len = 24 * 256,
+      };
+      trie3_p = arena_alloc(&ARENA, trie3_len, 256);
+      trie2_map[0] = bus(trie3_badtrie_map)._0;
+      for (int i = 1; i < 24; i++)
+        trie2_map[i] = bus(trie3_p + (i - 1) * (0x1'00 >> 2))._0;
+
+      for (int i = 0; i < trie3_len / 4; i++)
+        trie3_p[i] = $store_access_fault._0;
+
+      busad $store_ctrl = bus_rel_fld($sw_store,+0,FLD_DST,0);
+
+      // -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0-
+      
+      // busad $sw_normal = Label(ctx);
+      // Add(ctx, 4, bus_rel_fld($sw_store, +0, FLD_DST, 0), bus(rs1), bus(rs2));
+      // Branch(ctx, $sw_store);
+
+#define mmio_passthru_32(label, k) \
+  label = Label(ctx); \
+  Emit(ctx, $store_ctrl, Const32(k), 4); \
+  Branch(ctx, $sw_store);
+#define mmio_passthru_ad(label, ad) \
+  label = Label(ctx); \
+  Emit(ctx, $store_ctrl, ConstAd(ad), 4); \
+  Branch(ctx, $sw_store);
+
+      // ---- ACLINT ----
+      
+      busad $mtimelo, $mtimehi, $mtimecmplo, $mtimecmphi;
+
+      mmio_passthru_32($mtimelo, 0x7e00'3004);
+      mmio_passthru_32($mtimehi, 0x7e00'3008);
+
+      // writes to MTIMECMPxx clear MIP.MTIP
+      // XXX: We do this in a very naughty fashion because nothing else is really set up in the same
+      //      byte right now, so we can be (quite) inconsiderate.
+
+      $mtimecmplo = Label(ctx);
+      Emit(ctx, bus(&RV->MTIMECMPLO), bus(rin), 4);
+      Emit(ctx, bus(&RV->MIP), bus(ZERO), 1);
+      Branch(ctx, $all_ret_pcnext);
+
+      $mtimecmphi = Label(ctx);
+      Emit(ctx, bus(&RV->MTIMECMPHI), bus(rin), 4);
+      Emit(ctx, bus(&RV->MIP), bus(ZERO), 1);
+      Branch(ctx, $all_ret_pcnext);
+
+      // ---- PLIC ----
+
+      busad $prio_uart;
+      // busad $pending__0_31;
+      busad $enable0__0_31;
+      busad $threshold0, $claim0;
+
+      mmio_passthru_ad($prio_uart, &RV->PLIC_PRIO[1]);
+      // mmio_passthru_ad($pending__0_31, &VOID);
+      mmio_passthru_ad($enable0__0_31, &RV->PLIC_ENABLE_0_31[0]);
+      mmio_passthru_ad($threshold0, &RV->PLIC_THRESHOLD[0]);
+
+      // TODO
+      // note: claim0 does weird stuff (again)
+      $claim0 = Label(ctx);
+      // IF CLAIM = 1, then set PENDING[0].1 = 0, MIP.MEIP = 0
+      Emit(ctx, bus(&RV->PLIC_PENDING[0]), bus(ZERO), 1);
+      Emit(ctx, bus_(&RV->MIP,1), bus(ZERO), 1);
+      Branch(ctx, $all_ret_pcnext);
+
+      // ---- PL011 ----
+
+      busad $uartdr, $uartrsrecr, $uartfr, $uartilpr, $uartibrd, $uartfbrd, $uartlcr_h, $uartcr,
+        $uartifls, $uartimsc, $uartris, $uartmis, $uarticr, $uartdmacr;
+      // busad $uartperiphid0, $uartperiphid1, $uartperiphid2, $uartperiphid3;
+      // busad $uartcellid0, $uartcellid1, $uartcellid2, $uartcellid3;
+
+      mmio_passthru_32($uartdr, 0x7e20'10'00);
+      mmio_passthru_32($uartrsrecr, 0x7e20'10'04);
+      mmio_passthru_32($uartfr, 0x7e20'10'18);
+      mmio_passthru_32($uartilpr, 0x7e20'10'20);
+      mmio_passthru_32($uartibrd, 0x7e20'10'24);
+      mmio_passthru_32($uartfbrd, 0x7e20'10'28);
+      mmio_passthru_32($uartlcr_h, 0x7e20'10'2c);
+      mmio_passthru_32($uartcr, 0x7e20'10'30);
+
+      // surprising also passthrough. we hijack the PL011 interrupt mechanisms to generate the PLIC
+      // functionality.
+      mmio_passthru_32($uartifls, 0x7e20'10'34);
+      mmio_passthru_32($uartimsc, 0x7e20'10'38);
+      mmio_passthru_32($uartris, 0x7e20'10'3c);
+      mmio_passthru_32($uartmis, 0x7e20'10'40);
+      mmio_passthru_32($uarticr, 0x7e20'10'44);
+
+      mmio_passthru_32($uartdmacr, 0x7e20'10'48);
+
+      // mmio_passthru_ad($uartperiphid0, &VOID);
+      // mmio_passthru_ad($uartperiphid1, &VOID);
+      // mmio_passthru_ad($uartperiphid2, &VOID);
+      // mmio_passthru_ad($uartperiphid3, &VOID);
+
+      // mmio_passthru_ad($uartcellid0, &VOID);
+      // mmio_passthru_ad($uartcellid1, &VOID);
+      // mmio_passthru_ad($uartcellid2, &VOID);
+      // mmio_passthru_ad($uartcellid3, &VOID);
+
+#undef mmio_passthru_32
+#undef mmio_passthru_ad
+
+      // -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0- XXX -0-
+      
+#define set_t3(page, byte_address, label) trie3_p[(page * 0x100 + byte_address) >> 2] = label._0
+#define set_t3_prio(n, label) trie3_p[((n * 4) + (T3_PRIO_0 * 0x100)) >> 2] = label._0;
+
+      set_t3(T3_MTIME, 0xf8, $mtimelo);
+      set_t3(T3_MTIME, 0xfc, $mtimehi);
+      set_t3(T3_MTIMECMP, 0x00, $mtimecmplo);
+      set_t3(T3_MTIMECMP, 0x04, $mtimecmphi);
+      set_t3_prio(1, $prio_uart);
+      set_t3(T3_PENDING, 0x00, $all_ret_pcnext);
+      set_t3(T3_ENABLE_01, 0x00, $enable0__0_31);
+      // set_t3(T3_ENABLE_01, 0x80, $enable1__0_31);
+      set_t3(T3_CONTEXT0, 0x00, $threshold0);
+      set_t3(T3_CONTEXT0, 0x04, $claim0);
+      // set_t3(T3_CONTEXT1, 0x00, $threshold1);
+      // set_t3(T3_CONTEXT1, 0x04, $claim1);
+      set_t3(T3_UARTBASE, 0x00, $uartdr);
+      set_t3(T3_UARTBASE, 0x04, $uartrsrecr);
+      set_t3(T3_UARTBASE, 0x18, $uartfr);
+      set_t3(T3_UARTBASE, 0x20, $uartilpr);
+      set_t3(T3_UARTBASE, 0x24, $uartibrd);
+      set_t3(T3_UARTBASE, 0x28, $uartfbrd);
+      set_t3(T3_UARTBASE, 0x2c, $uartlcr_h);
+      set_t3(T3_UARTBASE, 0x30, $uartcr);
+      set_t3(T3_UARTBASE, 0x34, $uartifls);
+      set_t3(T3_UARTBASE, 0x38, $uartimsc);
+      set_t3(T3_UARTBASE, 0x3c, $uartris);
+      set_t3(T3_UARTBASE, 0x40, $uartmis);
+      set_t3(T3_UARTBASE, 0x44, $uarticr);
+      set_t3(T3_UARTBASE, 0x48, $uartdmacr);
+      set_t3(T3_UARTID, 0xe0, $all_ret_pcnext);
+      set_t3(T3_UARTID, 0xe4, $all_ret_pcnext);
+      set_t3(T3_UARTID, 0xe8, $all_ret_pcnext);
+      set_t3(T3_UARTID, 0xec, $all_ret_pcnext);
+      set_t3(T3_UARTID, 0xf0, $all_ret_pcnext);
+      set_t3(T3_UARTID, 0xf4, $all_ret_pcnext);
+      set_t3(T3_UARTID, 0xf8, $all_ret_pcnext);
+      set_t3(T3_UARTID, 0xfc, $all_ret_pcnext);
+
+#undef set_t3_prio
+#undef set_t3
+
+      busad $sw_normal = Label(ctx);
+      Add(ctx, 4, bus_rel_fld($sw_store, +0, FLD_DST, 0), bus(rs1), bus(rs2));
+      Branch(ctx, $sw_store);
+
+      busad $sw_trie_load, $sw_mmio;
+
+      {
+        $sw_trie_load = Label(ctx);
+
+        Emit(ctx, bus_rel_fld($sw_trie_load, +1, FLD_SRC, 0), bus_(sw_addr, 2), 1);
+        Emit(ctx, bus_rel_fld($sw_trie_load, +2, FLD_SRC, 0), bus(trie1), 1);
+        Emit(ctx, bus_rel_fld($sw_trie_load, +4, FLD_SRC, 0), bus(trie1_map), 4);
+
+        Emit(ctx, bus_rel_fld($sw_trie_load, +4, FLD_SRC, 0), bus_(sw_addr, 1), 1);
+        Emit(ctx, bus_rel_fld($sw_trie_load, +5, FLD_SRC, 0), bus_null(), 1);
+        Emit(ctx, bus_rel_fld($sw_trie_load, +7, FLD_SRC, 0), bus(trie2_map), 4);
+
+        // address is multiple of 4 so don't need a two-layer lookup here
+        Emit(ctx, bus_rel_fld($sw_trie_load, +7, FLD_SRC, 0), bus_(sw_addr, 0), 1);
+        Emit(ctx, bus_rel_fld($sw_trie_load, +8, FLD_NXT, 0), bus_null(), 4);
+        MARK(MARK_LOAD + 81);
+      }
+
+      {
+        volatile uint32_t *sw_mmio_branch_aligned = arena_alloc(&ARENA,8,256);
+        sw_mmio_branch_aligned[0] = $store_align_fault._0;
+        sw_mmio_branch_aligned[1] = $sw_trie_load._0;
+
+        $sw_mmio = Label(ctx);
+
+        Emit(ctx, bus_rel_fld($sw_mmio, +1, FLD_SRC, 1), bus_(sw_addr,0), 1);
+        Emit(ctx, bus_rel_fld($sw_mmio,+2,FLD_SRC,0), bus_(SUPER,SUPER_4DIV_X4), 1);
+        Emit(ctx, bus_rel_fld($sw_mmio,+3,FLD_NXT,0), bus(sw_mmio_branch_aligned), 4);
+        MARK(MARK_STORE + 80);
+      }
+
+      $sw = Label(ctx);
+      {
+        volatile uint8_t *dispatch_sw = MonomorphizeOn(0, arena_alloc(&ARENA,256,256));
+        volatile uint32_t *dispatch_sw_map = arena_alloc(&ARENA,8,256);
+
+        memset((void*)dispatch_sw_map, 4, 256);
+        dispatch_sw[0] = 0;
+        dispatch_sw_map[0] = $sw_mmio._0;
+        dispatch_sw_map[1] = $sw_normal._0;
+        Add(ctx, 4, bus(sw_addr), bus(rs1), bus(rs2));
+
+        busad $sw_switcher = Label(ctx);
+        Emit(ctx, bus_rel_fld($sw_switcher,+1,FLD_SRC,0), bus_(sw_addr,3), 1);
+        Emit(ctx, bus_rel_fld($sw_switcher,+2,FLD_SRC,0), bus(dispatch_sw), 1);
+        Emit(ctx, bus_rel_fld($sw_switcher,+3,FLD_NXT,0), bus(dispatch_sw_map), 4);
+        MARK(MARK_STORE + 70);
+      }
+    }
+
+    volatile uint32_t *dispatch_store = arena_alloc(&ARENA, 256, 256);
+    for(int i = 0;i < 64;i++)
+        dispatch_store[i] = $illegal._0;
+    dispatch_store[0] = $sb._0;
+    dispatch_store[1] = $sh._0;
+    dispatch_store[2] = $sw._0;
+    
+    $alu_store = Label(ctx);
+    busad $A = Label(ctx);
+    EmitStridedWith(ctx,
+                    TI_DST_INC | TI_2DMODE,
+                    bus_rel_fld($A, +1, FLD_SRC, 1),
+                    bus_(&RV_Decoder.inst, 0),
+                    2,
+                    2,
+                    30,
+                    0);
+    Emit(ctx, bus_rel_fld($A, +3, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_A_FUNCT3_X4), 1);
+    Emit(ctx, bus_rel_fld($A, +4, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
+    Emit(ctx, bus_rel_fld($A, +9, FLD_NXT, 0), bus(dispatch_store), 4);
+    Emit(ctx, bus(rin), bus(RV->REGS), 4);
+
+    busad $B = Label(ctx);
+    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+    Emit(ctx, bus_rel_fld($B, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
+    Emit(ctx, bus(rs1), bus(RV->REGS), 4);
+
+    busad $C = Label(ctx);
+    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+    assert(At(ctx, bus_rel_cb($A, +9)));
+    Emit(ctx, bus(rs2), bus_(HYPER, HYPERV_OP_IMM12_SEXTW), 4);
   }
 
 
@@ -1633,7 +2068,7 @@ riscv_build_emulator(emit_ctx *ctx)
       busad $ecall_set_cause = Label(ctx);
       Emit(ctx, bus_rel_fld($ecall_set_cause, +1, FLD_SRC, 2), bus(&RV->PRIV), 1);
       Emit(ctx, bus(&RV->MCAUSE), bus_(HYPER, 8 << 8 | HYPER_OR), 1);
-      Emit(ctx, bus_(&RV->MCAUSE,1), bus(ZERO), 3);
+      Emit(ctx, bus_(&RV->MCAUSE, 1), bus(ZERO), 3);
       Emit(ctx, bus(&RV->MTVAL), bus(ZERO), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
 
@@ -1649,25 +2084,29 @@ riscv_build_emulator(emit_ctx *ctx)
     //  - mstatus' = (mstatus & ~0x1888) | (1 << 7) | mpie as MIE
     //  - pc <- mepc
     {
-      enum {
+      enum
+      {
         MSTATUS_BYTE1_MPP_MASK = 3 << 3
       };
       $mret = Label(ctx);
       // load MPP into PRIV.
       // TODO: can probably switch to a SUPER table, but not super high-priority
-      Emit(ctx, bus_rel_fld($mret,+1,FLD_SRC,2), bus_(&RV->MSTATUS,1), 1);
-      Emit(ctx, bus_rel_fld($mret,+2,FLD_SRC,2), bus_(HYPER,MSTATUS_BYTE1_MPP_MASK<<8|HYPER_AND), 1);
-      Emit(ctx, bus(&RV->PRIV), bus_(HYPER,3<<8|HYPER_SRL8B), 1);
+      Emit(ctx, bus_rel_fld($mret, +1, FLD_SRC, 2), bus_(&RV->MSTATUS, 1), 1);
+      Emit(ctx,
+           bus_rel_fld($mret, +2, FLD_SRC, 2),
+           bus_(HYPER, MSTATUS_BYTE1_MPP_MASK << 8 | HYPER_AND),
+           1);
+      Emit(ctx, bus(&RV->PRIV), bus_(HYPER, 3 << 8 | HYPER_SRL8B), 1);
       //
       busad $mret_0 = Label(ctx);
-      EmitStrided(ctx, bus_rel_fld($mret_0,+1,FLD_SRC,1), bus_(&RV->MSTATUS,0), 2, 1, 31, 0);
+      EmitStrided(ctx, bus_rel_fld($mret_0, +1, FLD_SRC, 1), bus_(&RV->MSTATUS, 0), 2, 1, 31, 0);
       // Emit(ctx, bus_rel_fld($mret_0,+3,FLD_SRC,1), bus_(HYPER,0x88<<8|HYPER_BIC), 1);
       // SUPERV_HandleMPIEOnMRET already handles the 0x88 mask
-      Emit(ctx, bus_(&RV->MSTATUS,0), bus_(SUPER, SUPERV_HandleMPIEOnMRET), 1);
-      Emit(ctx, bus_(&RV->MSTATUS,1), bus_(HYPER,0xe7<<16|HYPER_AND), 1);
+      Emit(ctx, bus_(&RV->MSTATUS, 0), bus_(SUPER, SUPERV_HandleMPIEOnMRET), 1);
+      Emit(ctx, bus_(&RV->MSTATUS, 1), bus_(HYPER, 0xe7 << 16 | HYPER_AND), 1);
 
       // MIE is 1<<3, MPIE is 1<<7.
-      
+
       Emit(ctx, bus(&RV->PC), bus(&RV->MEPC), 4);
 
       // okay, done
@@ -1851,51 +2290,59 @@ riscv_build_emulator(emit_ctx *ctx)
     $memcpy = Label(ctx);
     {
       busad $memcpy_patch = Label(ctx);
-      Emit(ctx, bus_rel_fld($memcpy_patch,+3,FLD_DST,0), bus(bulk_dst), 4);
-      Emit(ctx, bus_rel_fld($memcpy_patch,+3,FLD_SRC,0), bus(rs1), 4);
-      Emit(ctx, bus_rel_fld($memcpy_patch,+3,FLD_LEN,0), bus(rs2), 4);
-      EmitWith(ctx, TI_DST_INC|TI_SRC_INC, bus_null(), bus_null(), 0);
+      Emit(ctx, bus_rel_fld($memcpy_patch, +3, FLD_DST, 0), bus(bulk_dst), 4);
+      Emit(ctx, bus_rel_fld($memcpy_patch, +3, FLD_SRC, 0), bus(rs1), 4);
+      Emit(ctx, bus_rel_fld($memcpy_patch, +3, FLD_LEN, 0), bus(rs2), 4);
+      EmitWith(ctx, TI_DST_INC | TI_SRC_INC, bus_null(), bus_null(), 0);
       Branch(ctx, $all_ret_pcnext);
     }
 
     $memset = Label(ctx);
     {
-      volatile uint8_t *memset_pattern = MonomorphizeOn(0, arena_alloc(&ARENA,16,16));
+      volatile uint8_t *memset_pattern = MonomorphizeOn(0, arena_alloc(&ARENA, 16, 16));
 
       busad $memset_patch = Label(ctx);
-      EmitStridedWith(ctx, TI_DST_INC|TI_2DMODE, bus(memset_pattern), bus(rs1), 16, 1, 0, 0);
-      Emit(ctx,bus_rel_fld($memset_patch,+3,FLD_DST,0), bus(bulk_dst), 4);
-      Emit(ctx, bus_rel_fld($memset_patch,+3,FLD_LEN,0), bus(rs2), 4);
+      EmitStridedWith(ctx, TI_DST_INC | TI_2DMODE, bus(memset_pattern), bus(rs1), 16, 1, 0, 0);
+      Emit(ctx, bus_rel_fld($memset_patch, +3, FLD_DST, 0), bus(bulk_dst), 4);
+      Emit(ctx, bus_rel_fld($memset_patch, +3, FLD_LEN, 0), bus(rs2), 4);
       EmitWith(ctx, TI_DST_INC, bus_null(), bus(memset_pattern), 0);
       Branch(ctx, $all_ret_pcnext);
     }
-    
+
     $alu_custom_bulkmem = Label(ctx);
     // dispatch
-    volatile uint32_t *dispatch_bulkmem = arena_alloc(&ARENA, 8*4, 256);
-    for(int i = 0;i < 8;i++)
+    volatile uint32_t *dispatch_bulkmem = arena_alloc(&ARENA, 8 * 4, 256);
+    for (int i = 0; i < 8; i++)
       dispatch_bulkmem[i] = $illegal._0;
     dispatch_bulkmem[0] = $memcpy._0;
     dispatch_bulkmem[1] = $memset._0;
 
     busad $bulkmem_dispatch = Label(ctx);
-    Emit(ctx, bus_rel_fld($bulkmem_dispatch,+1,FLD_NXT,0), bus(dispatch_bulkmem), 4);
+    Emit(ctx, bus_rel_fld($bulkmem_dispatch, +1, FLD_NXT, 0), bus(dispatch_bulkmem), 4);
     MARK(MARK_CUSTOM + 1);
-    
+
     busad $A = Label(ctx);
-    EmitStridedWith(ctx, TI_DST_INC|TI_2DMODE, bus_rel_fld($A,+1,FLD_SRC,1), bus_(&RV_Decoder.inst, 0), 2, 2, 30, 0);
-    Emit(ctx, bus_rel_fld($bulkmem_dispatch,+0,FLD_SRC,0), bus_(HYPER,HYPERV_OP_A_FUNCT3_X4), 1);
-    Emit(ctx, bus_rel_fld($A,+3,FLD_SRC,0), bus_(HYPER, HYPERV_OP_A_RD_X4), 1);
+    EmitStridedWith(ctx,
+                    TI_DST_INC | TI_2DMODE,
+                    bus_rel_fld($A, +1, FLD_SRC, 1),
+                    bus_(&RV_Decoder.inst, 0),
+                    2,
+                    2,
+                    30,
+                    0);
+    Emit(
+      ctx, bus_rel_fld($bulkmem_dispatch, +0, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_A_FUNCT3_X4), 1);
+    Emit(ctx, bus_rel_fld($A, +3, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_A_RD_X4), 1);
     Emit(ctx, bus(bulk_dst), bus(RV->REGS), 4);
 
     busad $B = Label(ctx);
-    Emit(ctx, bus_rel_fld($B,+1,FLD_SRC,1), bus_(&RV_Decoder.inst, 1), 2);
-    Emit(ctx, bus_rel_fld($B,+2,FLD_SRC,0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
+    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+    Emit(ctx, bus_rel_fld($B, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
     Emit(ctx, bus(rs1), bus(RV->REGS), 4);
 
     busad $C = Label(ctx);
-    Emit(ctx, bus_rel_fld($C,+1,FLD_SRC,1), bus_(&RV_Decoder.inst, 2), 2);
-    Emit(ctx, bus_rel_fld($C,+2,FLD_SRC,0), bus_(HYPER, HYPERV_OP_C_RS2_X4), 1);
+    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+    Emit(ctx, bus_rel_fld($C, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_C_RS2_X4), 1);
     Emit(ctx, bus(rs2), bus(RV->REGS), 4);
 
     Branch(ctx, $bulkmem_dispatch);
@@ -1905,6 +2352,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
   for (int i = 0; i < 64; i++)
     dispatch_op7_hi5[i] = $illegal._0;
+
   dispatch_op7_hi5[0b01101] = $alu_lui._0;
   dispatch_op7_hi5[0b00101] = $alu_auipc._0;
   dispatch_op7_hi5[0b11011] = $alu_jal._0;

@@ -13,7 +13,14 @@ typedef struct {
     struct { uint32_t CYCLEL, CYCLEH; };
     uint64_t CYCLE64;
   };
-  volatile uint32_t MTIMECMPLO, MTIMECMPHI;
+  volatile union {
+    struct { uint32_t TIMEL, TIMEH; };
+    uint64_t TIME64;
+  };
+  volatile union {
+    struct { uint32_t MTIMECMPLO, MTIMECMPHI; };
+    uint64_t MTIMECMP64;
+  };
 
   volatile uint32_t MSTATUS;
   volatile uint32_t MSTATUSH;
@@ -34,9 +41,9 @@ typedef struct {
 
   volatile uint32_t PLIC_PRIO[2];
   volatile uint32_t PLIC_PENDING[1];
-  volatile uint32_t PLIC_ENABLE_0_31[2];
-  volatile uint32_t PLIC_THRESHOLD[2];
-  volatile uint32_t PLIC_CLAIM[2];
+  volatile uint32_t PLIC_ENABLE_0_31[1];
+  volatile uint32_t PLIC_THRESHOLD[1];
+  volatile uint32_t PLIC_CLAIM[1];
 
   volatile uint32_t UART_DR; // passthrough
   volatile uint32_t UART_RSR_ECR; // passthrough
@@ -134,6 +141,7 @@ enum {
   HYPERV_OP_C_CSR_DST = 0x98, // 4
   HYPERV_OP_C_CSR32 = 0x9c, // 4
   HYPERV_OP_C_ENV0 = 0xa4, // 1
+  HYPERV_PLIC_PRIO_X4 = 0xa5, // 1
 };
 enum {
   SUPERV_RegisterMapWrite = 0x80,
@@ -151,9 +159,18 @@ enum {
 };
 
 enum {
+  MCAUSE_INSTRUCTION_ADDRESS_MISALIGNED = 0,
+  MCAUSE_INSTRUCTION_ACCESS = 1,
   MCAUSE_ILLEGAL = 2,
   MCAUSE_BREAKPOINT = 3,
+  MCAUSE_LOAD_ADDRESS_MISALIGNED = 4,
   MCAUSE_LOAD_ACCESS = 5,
+  MCAUSE_STORE_AMO_ADDRESS_MISALIGNED = 6,
+  MCAUSE_STORE_AMO_ACCESS = 7,
+};
+enum {
+  MCAUSE_MEI = 11,
+  MCAUSE_MTI = 7,
 };
 
 void
