@@ -363,7 +363,7 @@ riscv_build_emulator(emit_ctx *ctx)
     Emit(ctx, bus_(&RV->MIP,0), bus_(HYPER,7<<8|HYPER_SLL8B), 1);
 
     busad $1 = Label(ctx);
-    Geu(ctx, 8, bus_rel_fld($2,+0,FLD_SRC,1), bus(&RV->TIME64), bus(&RV->MTIMECMP64), 0);
+    Geu(ctx, 8, bus_rel_fld($2,+0,FLD_SRC,2), bus(&RV->TIME64), bus(&RV->MTIMECMP64), 0);
     Branch(ctx, $2);
     
     // Basically, after an instruction retires, control returns here for dispatch.
@@ -462,7 +462,7 @@ riscv_build_emulator(emit_ctx *ctx)
     volatile uint32_t *mtie_dispatch =
       arena_alloc(&ARENA, 132, 256); // can merge with mstatus_mie_skip
     Emit(ctx, bus_rel_fld($mtie_check, +1, FLD_SRC, 2), bus_(&RV->MIE, 0), 1); // MTIE
-    Emit(ctx, bus_rel_fld($mtie_check, +2, FLD_SRC, 2), bus_(HYPER, 0x80 << 8 | HYPER_AND), 1);
+    Emit(ctx, bus_rel_fld($mtie_check, +3, FLD_SRC, 2), bus_(HYPER, 0x80 << 8 | HYPER_AND), 1);
     Emit(ctx, bus_rel_fld($mtie_check, +3, FLD_SRC, 1), bus_(&RV->MIP,0), 1);
     Emit(ctx, bus_rel_fld($mtie_check, +4, FLD_SRC, 0), bus_(HYPER, HYPER_AND), 1);
     Emit(ctx, bus_rel_fld($mtie_check, +5, FLD_NXT, 0), bus(mtie_dispatch), 4);
@@ -1501,7 +1501,7 @@ riscv_build_emulator(emit_ctx *ctx)
       //             the MIP CSR.
       //             otherwise return 0 (no other bits of the PENDING register are ever set).
       Emit(ctx, bus_rel_fld($claim0,+1,FLD_SRC,2), bus(&RV->PLIC_PENDING[0]), 1);
-      Emit(ctx, bus(claim_out), bus_(HYPER,1 << 8 | HYPER_SRL8B), 4);
+      Emit(ctx, bus(claim_out), bus_(HYPER,1 << 8 | HYPER_SRL8B), 1);
       Emit(ctx, $lw_wb_ctrl, ConstAd(claim_out), 4);
       // XXX: Note: this clears the PENDING[0].0-.7
       Emit(ctx, bus(&RV->PLIC_PENDING[0]), bus(ZERO), 1); // clear PENDING[0].1
