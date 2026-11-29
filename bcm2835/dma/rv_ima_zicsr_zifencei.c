@@ -54,17 +54,17 @@ csr_read_ptr(uint32_t csr)
     case 0x344:
       return &RV->MIP;
     case 0xb00:
-      return &RV->TIMEL;
+      return &RV->CYCLEL;
     case 0xb80:
-      return &RV->TIMEH;
+      return &RV->CYCLEH;
     case 0xc00:
       return &RV->CYCLEL;
     case 0xc01:
-      return &RV->MTIMECMPLO;
+      return &RV->TIMEL;
     case 0xc80:
       return &RV->CYCLEH;
     case 0xc81:
-      return &RV->MTIMECMPHI;
+      return &RV->TIMEH;
     case 0xf14:
       return &CSR_MHARTID;
     default:
