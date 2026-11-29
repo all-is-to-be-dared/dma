@@ -1055,7 +1055,6 @@ riscv_build_emulator(emit_ctx *ctx)
   // funct3/funct5 decode (funct3=2 in all cases)
   {
     volatile uint32_t *out = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4)),
-                      *scw_valid = arena_alloc(&ARENA, 8, 256),
                       *dispatch_amo = arena_alloc(&ARENA, 256, 256),
                       *tmp = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
 
@@ -1076,11 +1075,13 @@ riscv_build_emulator(emit_ctx *ctx)
     }
 
     {
+                      volatile uint32_t *scw_valid = arena_alloc(&ARENA, 8, 256);
+
       busad $scw_ctrl = Label(ctx);
-      Emit(ctx, bus_rel_fld($scw_ctrl, +1, FLD_SRC, 0), bus(scw_valid), 4);
+      Emit(ctx, bus_rel_fld($scw_ctrl, +1, FLD_NXT, 0), bus(scw_valid), 4);
       MARK(MARK_ATOMIC + 41);
       $scw = Label(ctx);
-      Equ(ctx, 4, bus_null(), bus(&RV->AMO_RESERVED), bus(rs1), ICF_X4);
+      Equ(ctx, 4, bus_rel_fld($scw_ctrl,+0,FLD_SRC,0), bus(&RV->AMO_RESERVED), bus(rs1), ICF_X4);
       Emit(ctx, bus(&RV->AMO_RESERVED), Const32(0xffff'ffff), 4); // clear the reservation
       Branch(ctx, $scw_ctrl);
 
