@@ -56,9 +56,11 @@ INITIALIZER(inc_4)
 
   for (i = 0; i < 256; i++) {
     SUPER[(i << 8 | SUPER_INC4) + 0] = (i + 0) & 0xff;
-    SUPER[(i << 8 | SUPER_INC4) + 1] = (i + 0) >> 8 ? SUPER_INC4 + 2 : SUPER_INC4;
+    // SUPER[(i << 8 | SUPER_INC4) + 1] = (i + 0) >> 8 ? SUPER_INC4 + 2 : SUPER_INC4;
+    SUPER[(i << 8 | SUPER_INC4) + 1] = SUPER_INC;
     SUPER[(i << 8 | SUPER_INC4) + 2] = (i + 4) & 0xff;
-    SUPER[(i << 8 | SUPER_INC4) + 3] = (i + 4) >> 8 ? SUPER_INC4 + 2 : SUPER_INC4;
+    // SUPER[(i << 8 | SUPER_INC4) + 3] = (i + 4) >> 8 ? SUPER_INC4 + 2 : SUPER_INC4;
+    SUPER[(i << 8 | SUPER_INC4) + 3] = (i + 4) >> 8 ? SUPER_INC + 2 : SUPER_INC;
   }
 }
 

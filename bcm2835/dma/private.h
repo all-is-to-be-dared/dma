@@ -225,6 +225,8 @@ enum
 
   DMA_PAUSED_FOR_DREQ = 1 << 8,
   DMA_OUTSTANDING_WRITES = 1 << 9,
+
+  DMA_TIMED_OUT = 1 << 16,
 };
 
 struct dma_run_info
@@ -235,7 +237,7 @@ struct dma_run_info
 };
 
 struct dma_run_info
-__dma_timed_run(hw_dmachan_t *chan, cblk *init_blk);
+__dma_timed_run(hw_dmachan_t *chan, cblk *init_blk, uint64_t timeout_us);
 
 uint64_t dma_run_info_get_time_ns(struct dma_run_info);
 
@@ -279,7 +281,7 @@ bool dmakit_channel_is_active(enum dma_channel_no);
 
 
 struct dma_run_info
-dmakit_timed_run(struct dmakit_reservation rsv, cblk *init_blk);
+dmakit_timed_run(struct dmakit_reservation rsv, cblk *init_blk, uint64_t timeout_us);
 
 
 

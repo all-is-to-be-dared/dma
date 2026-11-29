@@ -245,12 +245,12 @@ uint64_t dma_get_launch_overhead(emit_ctx *ctx, struct dmakit_reservation rsv)
   EmitWith(ctx, TI_DST_IGN, bus(0), bus(0), 0);
   EmitWith(ctx, TI_DST_IGN, bus(0), bus(0), 0);
   End(ctx);
-  (void)dmakit_timed_run(rsv, start);
-  (void)dmakit_timed_run(rsv, start);
-  (void)dmakit_timed_run(rsv, start);
+  (void)dmakit_timed_run(rsv, start, 0);
+  (void)dmakit_timed_run(rsv, start, 0);
+  (void)dmakit_timed_run(rsv, start, 0);
   oh_3x = 0;
   for (int i = 0; i < TIMING_COUNT; i++) {
-    runinfo = dmakit_timed_run(rsv, start);
+    runinfo = dmakit_timed_run(rsv, start,0);
     oh_3x += dma_run_info_get_time_ns(runinfo);
   }
   oh_3x /= TIMING_COUNT;
@@ -262,12 +262,12 @@ uint64_t dma_get_launch_overhead(emit_ctx *ctx, struct dmakit_reservation rsv)
   EmitWith(ctx, TI_DST_IGN, bus(0), bus(0), 0);
   EmitWith(ctx, TI_DST_IGN, bus(0), bus(0), 0);
   End(ctx);
-  (void)dmakit_timed_run(rsv, start);
-  (void)dmakit_timed_run(rsv, start);
-  (void)dmakit_timed_run(rsv, start);
+  (void)dmakit_timed_run(rsv, start, 0);
+  (void)dmakit_timed_run(rsv, start, 0);
+  (void)dmakit_timed_run(rsv, start, 0);
   oh_6x = 0;
   for (int i = 0; i < TIMING_COUNT; i++) {
-    runinfo = dmakit_timed_run(rsv, start);
+    runinfo = dmakit_timed_run(rsv, start, 0);
     oh_6x += dma_run_info_get_time_ns(runinfo);
   }
   oh_6x /= TIMING_COUNT;

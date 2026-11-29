@@ -864,7 +864,7 @@ riscv_build_emulator(emit_ctx *ctx)
       volatile uint32_t *sign_switch = arena_alloc(&ARENA, 8, 256);
       busad $mulhsu_adj = Label(ctx);
       Emit(ctx, bus_rel_fld($mulhsu_adj, +1, FLD_SRC, 1), bus_(rs1, 3), 1);
-      Emit(ctx, bus_rel_fld($mulhsu_adj, +2, FLD_SRC, 1), bus_(SUPER, SUPER_SGNB4), 1); // 4*(rs1<0)
+      Emit(ctx, bus_rel_fld($mulhsu_adj, +2, FLD_SRC, 0), bus_(SUPER, SUPER_SGNB4), 1); // 4*(rs1<0)
       Emit(ctx, bus_rel_fld($mulhsu_adj, +3, FLD_NXT, 0), bus(sign_switch), 4);
       MARK(MARK_REG + 18);
       sign_switch[0] = Label(ctx)._0;
@@ -2076,7 +2076,7 @@ riscv_build_emulator(emit_ctx *ctx)
                     0);
     Emit(
       ctx, bus_rel_fld($C, +4, FLD_SRC, 1), bus_(SUPER, SUPERV_OP_C_S_IMM12__11_5), 1); // +10//+3
-    assert(At(ctx, bus_rel_cb($A, +10)));
+    assert(At(ctx, bus_rel_cb($A, +11)));
     Emit(ctx, bus_(rs2, 0), bus_(HYPER, HYPER_OR), 1); // A+11//C+4
     Emit(ctx, bus(rin), bus(RV->REGS), 4);             // A+12//C+5
 
@@ -2180,7 +2180,7 @@ riscv_build_emulator(emit_ctx *ctx)
     {
       $emuctl = Label(ctx);
 
-      Emit(ctx, bus(&RV->EMU_STATE), Const32(EMU_STATE_PASS), 4);
+      Emit(ctx, bus(&RV->EMU_STATE), Const32(EMU_STATE_DONE), 4);
       End(ctx);
     }
 

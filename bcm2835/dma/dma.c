@@ -8,11 +8,12 @@
 #include <generic/printf.h>
 
 struct dma_run_info
-__dma_timed_run(hw_dmachan_t* chan, cblk* init_blk)
+__dma_timed_run(hw_dmachan_t* chan, cblk* init_blk, uint64_t timeout_us)
 {
   uint32_t cycle_end, status;
   uint64_t us_start, us_end;
   busad init_blk_bus;
+  bool timed_out;
 
 
   assert(init_blk);
@@ -33,18 +34,30 @@ __dma_timed_run(hw_dmachan_t* chan, cblk* init_blk)
   //           3. L1 is flushed to the VC's L2
   COMPILER_BARRIER;
   dsb();
-  flush_dcache();
+  flush_entire_dcache();
+
+  // systmr->clo = 0; // zero the system timer
+  // systmr->chi = 0;
 
   us_start = systmr_read_raw();
+  // us_start = 0;
+  if(timeout_us) timeout_us += us_start;
+  timed_out = false;
 
   dsb();
-  
+
   cycle_count_write(0);
   chan->conblk_ad = init_blk_bus;
   chan->cs = DMA_CS_START;
 
-  while (__dma_is_active(chan))
-    __asm__ volatile("mcr p15, 0, %0, c7, c10, 4;" :: "r"(0));
+  while (__dma_is_active(chan)) {
+    if(timeout_us && timeout_us < systmr_read_raw()) {
+      timed_out = true;
+      break;
+    }
+      
+    __asm__ volatile("mcr p15, 0, %0, c7, c10, 4;" :: "r"(0)); // dsb
+  }
 
   cycle_end = cycle_count_read();
   us_end = systmr_read_raw();
@@ -83,6 +96,9 @@ __dma_timed_run(hw_dmachan_t* chan, cblk* init_blk)
   //         which case we absolutely cannot allow those to be lifted above the DMA MMIO.
   COMPILER_BARRIER;
 
+  if(timed_out)
+    status |= DMA_TIMED_OUT;
+    
   return (struct dma_run_info){
     .cycle_start = 0,
     .cycle_end = cycle_end,

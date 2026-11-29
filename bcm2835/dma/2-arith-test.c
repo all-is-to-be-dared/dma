@@ -163,7 +163,7 @@ main(void)
       a = VALUES[i];                                                                        \
       b = 0;                                                                                \
       assert(b == 0);                                                                       \
-      runinfo = dmakit_timed_run(rsv, start);                                               \
+      runinfo = dmakit_timed_run(rsv, start, 0);                                               \
       printf(".");                                                                          \
       assert(a == VALUES[i]);                                                               \
       assert(b == (_Op_), "post: b = %08" PRIx32 " (expected %08" PRIx32 ")\n", b, (_Op_)); \
@@ -174,7 +174,7 @@ main(void)
     for (int i = 0; i < TIMING_COUNT; i++) {                                                \
       a = VALUES[0];                                                                        \
       b = 0;                                                                                \
-      runinfo = dmakit_timed_run(rsv, start);                                               \
+      runinfo = dmakit_timed_run(rsv, start, 0);                                               \
       times[i] = dma_run_info_get_time_ns(runinfo) - overhead;                              \
       printf("\r\t");                                                                       \
       for (int j = max(0, i - 8); j <= i; j++) {                                            \
@@ -206,7 +206,7 @@ main(void)
       b = VALUES[i][1];                                                                         \
       c = 0;                                                                                    \
       assert(c == 0);                                                                           \
-      runinfo = dmakit_timed_run(rsv, start);                                                   \
+      runinfo = dmakit_timed_run(rsv, start, 0);                                                   \
       printf(".");                                                                              \
       assert(a == VALUES[i][0]);                                                                \
       assert(b == VALUES[i][1]);                                                                \
@@ -225,7 +225,7 @@ main(void)
       a = VALUES[0][0];                                                                         \
       b = VALUES[0][1];                                                                         \
       c = 0;                                                                                    \
-      runinfo = dmakit_timed_run(rsv, start);                                                   \
+      runinfo = dmakit_timed_run(rsv, start, 0);                                                   \
       times[i] = dma_run_info_get_time_ns(runinfo) - overhead;                                  \
       printf("\r\t");                                                                           \
       for (int j = max(0, i - 8); j <= i; j++) {                                                \
@@ -393,7 +393,7 @@ main(void)
       d = 0;
       assert(c == 0);
       assert(d == 0);
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       printf(".");
       // ReportProbeInfo();
       assert(a == VALUES[i][0]);
@@ -411,7 +411,7 @@ main(void)
       a = VALUES[0][0];
       b = VALUES[0][1];
       c = 0;
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       times[i] = dma_run_info_get_time_ns(runinfo) - overhead;
       printf("\r\t");
       for (int j = ({
@@ -459,7 +459,7 @@ main(void)
       d = 0;
       assert(c == 0);
       assert(d == 0);
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       printf(".");
       // ReportProbeInfo();
       assert(a == VALUES[i][0]);
@@ -477,7 +477,7 @@ main(void)
       a = VALUES[0][0];
       b = VALUES[0][1];
       c = 0;
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       times[i] = dma_run_info_get_time_ns(runinfo) - overhead;
       printf("\r\t");
       for (int j = ({
@@ -522,7 +522,7 @@ main(void)
       d = 0;
       assert(c == 0);
       assert(d == 0);
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       printf(".");
       // ReportProbeInfo();
       assert(a == VALUES[i][0]);
@@ -540,7 +540,7 @@ main(void)
       a = VALUES[0][0];
       b = VALUES[0][1];
       c = 0;
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       times[i] = dma_run_info_get_time_ns(runinfo) - overhead;
       printf("\r\t");
       for (int j = ({
@@ -588,7 +588,7 @@ main(void)
       d = 0;
       assert(c == 0);
       assert(d == 0);
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       printf(".");
       // ReportProbeInfo();
       assert(a == VALUES[i][0]);
@@ -606,7 +606,7 @@ main(void)
       a = VALUES[0][0];
       b = VALUES[0][1];
       c = 0;
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       times[i] = dma_run_info_get_time_ns(runinfo) - overhead;
       printf("\r\t");
       for (int j = ({
@@ -654,7 +654,7 @@ main(void)
       d = 0;
       assert(c == 0);
       assert(d == 0);
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       printf(".");
       // ReportProbeInfo();
       assert(a == VALUES[i][0]);
@@ -672,7 +672,7 @@ main(void)
       a = VALUES[0][0];
       b = VALUES[0][1];
       c = 0;
-      runinfo = dmakit_timed_run(rsv, start);
+      runinfo = dmakit_timed_run(rsv, start, 0);
       times[i] = dma_run_info_get_time_ns(runinfo) - overhead;
       printf("\r\t");
       for (int j = ({

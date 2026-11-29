@@ -98,7 +98,7 @@ dmakit_channel_is_active(enum dma_channel_no chan_no)
 
 
 struct dma_run_info
-dmakit_timed_run(struct dmakit_reservation rsv, cblk* init_blk)
+dmakit_timed_run(struct dmakit_reservation rsv, cblk* init_blk, uint64_t timeout_us)
 {
   hw_dmachan_t* chan;
   struct dma_run_info runinfo;
@@ -106,7 +106,7 @@ dmakit_timed_run(struct dmakit_reservation rsv, cblk* init_blk)
   chan = __dma_channel(rsv.chan);
   assert(chan);
 
-  runinfo = __dma_timed_run(chan, init_blk);
+  runinfo = __dma_timed_run(chan, init_blk, timeout_us);
 
   return runinfo;
 }

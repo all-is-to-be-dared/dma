@@ -51,14 +51,46 @@ stdevlf(const uint64_t *d, size_t n)
 arena ARENA;
 uint64_t OVERHEAD;
 
-#define RUN_RISCV_TEST(x,y) run_riscv_test(x,y);
-void run_riscv_test(const uint8_t *data, const char *name)
+cblk *RVT_RVVM_ENTRY;
+uint64_t RVT_TIMEOUT;
+
+#define RUN_RISCV_TEST(x, y) run_riscv_test(x, sizeof x, y, rsv);
+void
+run_riscv_test(const uint8_t *prog, size_t proglen, const char *name, struct dmakit_reservation rsv)
 {
-  assert(0 == (3 & (uintptr_t)data));
+  assert(0 == (3 & (uintptr_t)prog));
+  assert(proglen % 4 == 0);
 
   struct dma_run_info runinfo;
 
-  
+  enum
+  {
+    GUEST_START = 0x0800'0000,
+  };
+
+  uint8_t *guest = (void *)GUEST_START;
+
+  memset(guest, 0, 1 << 20);
+  memcpy(guest, prog, proglen);
+  memset((void *)RV, 0, sizeof *RV);
+
+  RV->PC = bus(guest)._0;
+  RV->PRIV = 3;
+  RV->AMO_RESERVED = 0xffff'ffff;
+  RV->MTIMECMP64 = UINT64_MAX;
+  mark = 0;
+
+  runinfo = dmakit_timed_run(rsv, RVT_RVVM_ENTRY, RVT_TIMEOUT);
+
+  uint32_t gp = RV->REGS[3];
+  bool ok = RV->EMU_STATE == EMU_STATE_DONE && gp == 1;
+  bool timed_out = (bool) (runinfo.status & DMA_TIMED_OUT);
+  bool error_free = !(runinfo.status & DMA_ERROR_ANY);
+  printf("%-20s %s%s", name, timed_out ? "TIMEOUT" : ok ? "OK" : "FAIL", error_free ? "" : " +ERROR");
+  if(!ok)
+    printf(" gp=%08x case=%u pc=%08x mcause=%08x mepc=%08x mtval=%08x mark=%u sta=%x",
+       gp, gp >> 1, RV->PC, RV->MCAUSE, RV->MEPC, RV->MTVAL, mark, runinfo.status);
+  printf("\n");
 }
 
 void
@@ -99,13 +131,14 @@ main(void)
   QHAT = HYPER + (1 << 24);
   RHAT = QHAT + (1 << 24);
   volatile uint8_t *ARENA_BACKING = RHAT + (1 << 24);
-  enum {
+  enum
+  {
     ARENA_SIZE = 1 << 24,
   };
   ARENA = (arena){
-    .start = (void*)ARENA_BACKING,
-    .p = (void*)ARENA_BACKING,
-    .end = (void*)ARENA_BACKING + (ARENA_SIZE),
+    .start = (void *)ARENA_BACKING,
+    .p = (void *)ARENA_BACKING,
+    .end = (void *)ARENA_BACKING + (ARENA_SIZE),
     .util = 0,
   };
 
@@ -125,20 +158,23 @@ main(void)
 
   // --- THING ---
 
-  enum {
+  enum
+  {
     BLOCK_CNT = 32768,
   };
   static cblk blocks[BLOCK_CNT];
-  emit_ctx ctx = { .base = blocks, .p=blocks, .cap=BLOCK_CNT };
+  emit_ctx ctx = { .base = blocks, .p = blocks, .cap = BLOCK_CNT };
 
   OVERHEAD = dma_get_launch_overhead(&ctx, rsv);
 
   printf("Basal overhead (1xDST_IGN): %lldns\n", OVERHEAD);
 
+  RVT_RVVM_ENTRY = Here(&ctx);
   riscv_build_emulator(&ctx);
+  RVT_TIMEOUT = 1'000'000; // 1sec
 
   RVTESTS_FOREACH(RUN_RISCV_TEST)
-  
+
   printf("Finished.\n");
 
   aux_uart_flush_tx_fifo();
