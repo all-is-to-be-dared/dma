@@ -200,6 +200,13 @@ INITIALIZER(rv_custom_ops)
   for (size_t prio = 0; prio < 256; prio++)
     for (size_t thresh = 0; thresh < 256; thresh++)
       HYPER[prio << 16 | thresh << 8 | HYPERV_PLIC_PRIO_X4] = prio > thresh ? 4 : 0;
+
+  for(size_t k = 0; k < (1 << 8);k++) {
+    uint32_t imm_c = ((uint32_t)k >> 1) << 7;
+    if(imm_c & (1 << 11))
+      imm_c |= 0xff'ff'f8'00;
+    memcpy((void*)&SUPER[k<<8|SUPERV_OP_C_S_IMM12__11_5], &imm_c, 4);
+  }
 }
 
 INITIALIZER(bcc_parts)
@@ -1972,7 +1979,7 @@ riscv_build_emulator(emit_ctx *ctx)
         // address is multiple of 4 so don't need a two-layer lookup here
         Emit(ctx, bus_rel_fld($sw_trie_load, +7, FLD_SRC, 0), bus_(sw_addr, 0), 1);
         Emit(ctx, bus_rel_fld($sw_trie_load, +8, FLD_NXT, 0), bus_null(), 4);
-        MARK(MARK_LOAD + 81);
+        MARK(MARK_STORE + 81);
       }
 
       {
@@ -2025,8 +2032,8 @@ riscv_build_emulator(emit_ctx *ctx)
                     30,
                     0);
     Emit(ctx, bus_rel_fld($A, +3, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_A_FUNCT3_X4), 1);
-    Emit(ctx, bus_rel_fld($A, +11, FLD_SRC, 2), bus_(HYPER, HYPERV_OP_C_S_IMM12__4_0), 1); // +2
-    // Emit(ctx, bus_rel_fld($A, +4, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
+    // It turns out that rd and imm[4:0] have the same LUT
+    Emit(ctx, bus_rel_fld($A, +11, FLD_SRC, 2), bus_(HYPER, HYPERV_OP_A_RD), 1); // +2
     Emit(ctx, bus_rel_fld($A, +13, FLD_NXT, 0), bus(dispatch_store), 4); // +3
     // Emit(ctx, bus(rin), bus(RV->REGS), 4);
 

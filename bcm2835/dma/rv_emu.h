@@ -143,7 +143,7 @@ enum {
   HYPERV_OP_C_ENV0 = 0xa4, // 1
   HYPERV_PLIC_PRIO_X4 = 0xa5, // 1
 
-  HYPERV_OP_C_S_IMM12__4_0 = 0xa6, // 1
+  // HYPERV_OP_A_S_IMM12__4_0 = 0xa6, // 1
 };
 enum {
   SUPERV_RegisterMapWrite = 0x80,
@@ -178,8 +178,8 @@ enum {
   MCAUSE_STORE_AMO_ACCESS = 7,
 };
 enum {
-  MCAUSE_MEI = 11,
-  MCAUSE_MTI = 7,
+  MCAUSE_MEI = 11 | 0x8000'0000,
+  MCAUSE_MTI = 7 | 0x8000'0000,
 };
 
 void
