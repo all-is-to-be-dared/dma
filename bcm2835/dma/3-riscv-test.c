@@ -13,6 +13,8 @@
 #include <generic/math.h>
 #include <generic/printf.h>
 
+#include "rv32_ima_zicsr_zifencei_tests.inc"
+
 double
 meanlf(const uint64_t *d, size_t n)
 {
@@ -47,6 +49,17 @@ stdevlf(const uint64_t *d, size_t n)
 }
 
 arena ARENA;
+uint64_t OVERHEAD;
+
+#define RUN_RISCV_TEST(x,y) run_riscv_test(x,y);
+void run_riscv_test(const uint8_t *data, const char *name)
+{
+  assert(0 == (3 & (uintptr_t)data));
+
+  struct dma_run_info runinfo;
+
+  
+}
 
 void
 main(void)
@@ -98,7 +111,6 @@ main(void)
 
   dmakit_init_channels();
   struct dmakit_reservation rsv;
-  struct dma_run_info runinfo;
 
   pmu_enable(); // enable cycle_count_read/write
 
@@ -119,11 +131,13 @@ main(void)
   static cblk blocks[BLOCK_CNT];
   emit_ctx ctx = { .base = blocks, .p=blocks, .cap=BLOCK_CNT };
 
-  uint64_t overhead = dma_get_launch_overhead(&ctx, rsv);
+  OVERHEAD = dma_get_launch_overhead(&ctx, rsv);
 
-  printf("Basal overhead (1xDST_IGN): %lldns\n", overhead);
+  printf("Basal overhead (1xDST_IGN): %lldns\n", OVERHEAD);
 
-  // RISC-V emulation tests go here
+  riscv_build_emulator(&ctx);
+
+  RVTESTS_FOREACH(RUN_RISCV_TEST)
   
   printf("Finished.\n");
 

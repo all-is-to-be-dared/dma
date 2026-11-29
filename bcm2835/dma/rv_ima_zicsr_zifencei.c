@@ -8,7 +8,7 @@
 volatile RVState RV[1];
 
 static volatile uint32_t CSR_SINK;
-static volatile uint32_t CSR_MISA = 0x40001101; // RV32IMA + Zicsr/Zifencei-ish enough for probes.
+static volatile uint32_t CSR_MISA = 0x40101101; // RV32IMA + Zicsr/Zifencei-ish enough for probes.
 static volatile uint32_t CSR_MHARTID = 0;
 
 // static volatile uint32_t MMIO_PLIC_UART_PRIORITY = 0x0c000028;
@@ -359,6 +359,13 @@ riscv_build_emulator(emit_ctx *ctx)
   //  - external interrupts
   //  - etc.
   {
+    busad $2 = Label(ctx);
+    Emit(ctx, bus_(&RV->MIP,0), bus_(HYPER,7<<8|HYPER_SLL8B), 1);
+
+    busad $1 = Label(ctx);
+    Geu(ctx, 8, bus_rel_fld($2,+0,FLD_SRC,1), bus(&RV->TIME64), bus(&RV->MTIMECMP64), 0);
+    Branch(ctx, $2);
+    
     // Basically, after an instruction retires, control returns here for dispatch.
     // However, one of two things can happen:
     //  1. add 4 to PC, continue
@@ -386,6 +393,7 @@ riscv_build_emulator(emit_ctx *ctx)
     // memory-mapped registers, we should copy from SYSTMR_BASE+4 to TIME64
     // if MSTATUS.MIE == 0, skip to ifetch
 
+
     busad $0 = Label(ctx);
     volatile uint32_t *mie_dispatch = arena_alloc(&ARENA, 16, 256);
     Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 2), bus(&RV->MSTATUS), 1);
@@ -393,10 +401,11 @@ riscv_build_emulator(emit_ctx *ctx)
     Emit(ctx, bus_rel_fld($0, +3, FLD_SRC, 1), bus(&RV->PRIV), 1);
     Emit(ctx, bus_rel_fld($0, +4, FLD_SRC, 1), bus_(SUPER, SUPER_Z_X4), 1);
     Emit(ctx, bus_rel_fld($0, +5, FLD_SRC, 0), bus_(HYPER, HYPER_OR), 1);
-    Emit(ctx, bus_rel_fld($0, +7, FLD_NXT, 0), bus(mie_dispatch), 4);
+    Emit(ctx, bus_rel_fld($2, +0, FLD_NXT, 0), bus(mie_dispatch), 4);
     // Note: this ensures that TIME64 is always <= SYSTMR
     Emit(ctx, bus(&RV->TIMEH), (busad){ 0x7e00'3008 }, 4);
     Emit(ctx, bus(&RV->TIMEL), (busad){ 0x7e00'3004 }, 4);
+    Branch(ctx, $1);
     mie_dispatch[0] = $emu_ifetch._0; // if MIE=0 AND PRIV=0 then go straight to $emu_ifetch
 
     // MTIE is at 1<<7, MEIE is at 1<<11
@@ -453,32 +462,36 @@ riscv_build_emulator(emit_ctx *ctx)
     volatile uint32_t *mtie_dispatch =
       arena_alloc(&ARENA, 132, 256); // can merge with mstatus_mie_skip
     Emit(ctx, bus_rel_fld($mtie_check, +1, FLD_SRC, 2), bus_(&RV->MIE, 0), 1); // MTIE
-    Emit(ctx, bus_rel_fld($mtie_check, +2, FLD_SRC, 0), bus_(HYPER, 0x80 << 8 | HYPER_AND), 1);
-    Emit(ctx, bus_rel_fld($mtie_check, +3, FLD_NXT, 0), bus(mtie_dispatch), 4);
+    Emit(ctx, bus_rel_fld($mtie_check, +2, FLD_SRC, 2), bus_(HYPER, 0x80 << 8 | HYPER_AND), 1);
+    Emit(ctx, bus_rel_fld($mtie_check, +3, FLD_SRC, 1), bus_(&RV->MIP,0), 1);
+    Emit(ctx, bus_rel_fld($mtie_check, +4, FLD_SRC, 0), bus_(HYPER, HYPER_AND), 1);
+    Emit(ctx, bus_rel_fld($mtie_check, +5, FLD_NXT, 0), bus(mtie_dispatch), 4);
+    // mtie taken if (MIE & MIP & 0x80) == 0x80 = 0x20 * 4
     MARK(MARK_FST + 30);
 
     {
-      busad $mtie_activate = Label(ctx);
-      Emit(ctx, bus_rel_fld($mtie_activate, +1, FLD_NXT, 0), bus(mtie_dispatch), 4);
-      MARK(MARK_FST + 31);
+      // busad $mtie_activate = Label(ctx);
+      // Emit(ctx, bus_rel_fld($mtie_activate, +1, FLD_NXT, 0), bus(mtie_dispatch), 4);
+      // MARK(MARK_FST + 31);
 
-      busad $mtie_on = Label(ctx);
-      mtie_dispatch[2] = $mtie_on._0;
+      // busad $mtie_on = Label(ctx);
+      // mtie_dispatch[2] = $mtie_on._0;
 
       // MTIME >= MTIMECMP
-      Geu(ctx,
-          8,
-          bus_rel_fld($mtie_activate, +0, FLD_SRC, 0),
-          bus(&RV->TIME64),
-          bus(&RV->MTIMECMP64),
-          ICF_X4);
-      Branch(ctx, $mtie_activate);
+      // Geu(ctx,
+      //     8,
+      //     bus_rel_fld($mtie_activate, +0, FLD_SRC, 0),
+      //     bus(&RV->TIME64),
+      //     bus(&RV->MTIMECMP64),
+      //     ICF_X4);
+      // Emit(ctx, );
+      // Branch(ctx, $mtie_activate);
 
       busad $mtie_int = Label(ctx);
-      mtie_dispatch[1] = $mtie_int._0;
+      mtie_dispatch[0x20] = $mtie_int._0;
 
       // MIP.MTIP=1
-      Emit(ctx, bus_(&RV->MIP, 0), Const32(1 << 7), 1);
+      // Emit(ctx, bus_(&RV->MIP, 0), Const32(1 << 7), 1);
 
       Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_MTI), 4);
@@ -555,6 +568,7 @@ riscv_build_emulator(emit_ctx *ctx)
     // TODO: optimize
     Emit(ctx, bus_(out, 2), bus_(&RV_Decoder.inst, 2), 2);
     And(ctx, 1, bus_(out, 1), bus_(&RV_Decoder.inst, 1), Const8(0xf0));
+    Emit(ctx, bus_(out,0), bus(ZERO), 1);
     Add(ctx, 4, bus(out), bus(out), bus(&RV->PC));
     Branch(ctx, $auipc_wb);
   }
@@ -1476,6 +1490,9 @@ riscv_build_emulator(emit_ctx *ctx)
       mmio_passthru_ad($threshold0, &RV->PLIC_THRESHOLD[0]);
 
       $claim0 = Label(ctx);
+      volatile uint32_t *claim_out = MonomorphizeOn(0, arena_alloc(&ARENA,4,4));
+      *claim_out = 0;
+
       // The CPU *makes* a claim by *reading* the PLIC_CLAIMxn register, which will clear the
       // pending bit in the PLIC_PENDINGn register.
       //
@@ -1483,8 +1500,9 @@ riscv_build_emulator(emit_ctx *ctx)
       //             PRIORITY[1] is nonzero). PENDING[0].1 will be cleared. MEIP will be cleared in
       //             the MIP CSR.
       //             otherwise return 0 (no other bits of the PENDING register are ever set).
-      Emit(ctx, $lw_wb_ctrl, ConstAd(&HYPER[1 << 8 | HYPER_SRL8B]), 4);
-      Emit(ctx, bus_add($lw_wb_ctrl, 2), bus(&RV->PLIC_PENDING[0]), 1);
+      Emit(ctx, bus_rel_fld($claim0,+1,FLD_SRC,2), bus(&RV->PLIC_PENDING[0]), 1);
+      Emit(ctx, bus(claim_out), bus_(HYPER,1 << 8 | HYPER_SRL8B), 4);
+      Emit(ctx, $lw_wb_ctrl, ConstAd(claim_out), 4);
       // XXX: Note: this clears the PENDING[0].0-.7
       Emit(ctx, bus(&RV->PLIC_PENDING[0]), bus(ZERO), 1); // clear PENDING[0].1
       // XXX: Note: this only works because SEIP and LCOFIP are both unimplemented
@@ -2080,8 +2098,6 @@ riscv_build_emulator(emit_ctx *ctx)
     //     funct3=7 -> CSRRCI
     //
 
-    $alu_env = Label(ctx);
-
     busad $ebreak, $ecall_m, $mret, $wfi, $emuctl;
 
     // --- INSN: ebreak
@@ -2089,7 +2105,7 @@ riscv_build_emulator(emit_ctx *ctx)
       $ebreak = Label(ctx);
       Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_BREAKPOINT), 4);
-      Emit(ctx, bus(&RV->MTVAL), bus(&RV_Decoder.inst), 4);
+      Emit(ctx, bus(&RV->MTVAL), bus(ZERO), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
 
       RVTrapEntry(ctx);
@@ -2273,6 +2289,8 @@ riscv_build_emulator(emit_ctx *ctx)
     Emit(ctx, bus_rel_fld($env_dispatch, +1, FLD_NXT, 0), bus(dispatch_env), 4);
     MARK(MARK_ENV + 1);
 
+    $alu_env = Label(ctx);
+
     // <rd>, <funct3>x4
     busad $A = Label(ctx);
     EmitStridedWith(ctx,
@@ -2347,7 +2365,6 @@ riscv_build_emulator(emit_ctx *ctx)
       Branch(ctx, $all_ret_pcnext);
     }
 
-    $alu_custom_bulkmem = Label(ctx);
     // dispatch
     volatile uint32_t *dispatch_bulkmem = arena_alloc(&ARENA, 8 * 4, 256);
     for (int i = 0; i < 8; i++)
@@ -2358,6 +2375,8 @@ riscv_build_emulator(emit_ctx *ctx)
     busad $bulkmem_dispatch = Label(ctx);
     Emit(ctx, bus_rel_fld($bulkmem_dispatch, +1, FLD_NXT, 0), bus(dispatch_bulkmem), 4);
     MARK(MARK_CUSTOM + 1);
+
+    $alu_custom_bulkmem = Label(ctx);
 
     busad $A = Label(ctx);
     EmitStridedWith(ctx,
