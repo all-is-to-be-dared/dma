@@ -1081,6 +1081,7 @@ riscv_build_emulator(emit_ctx *ctx)
       MARK(MARK_ATOMIC + 41);
       $scw = Label(ctx);
       Equ(ctx, 4, bus_null(), bus(&RV->AMO_RESERVED), bus(rs1), ICF_X4);
+      Emit(ctx, bus(&RV->AMO_RESERVED), Const32(0xffff'ffff), 4); // clear the reservation
       Branch(ctx, $scw_ctrl);
 
       scw_valid[0] = Label(ctx)._0;
