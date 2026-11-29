@@ -202,7 +202,7 @@ INITIALIZER(rv_custom_ops)
       HYPER[prio << 16 | thresh << 8 | HYPERV_PLIC_PRIO_X4] = prio > thresh ? 4 : 0;
 
   for(size_t k = 0; k < (1 << 8);k++) {
-    uint32_t imm_c = ((uint32_t)k >> 1) << 7;
+    uint32_t imm_c = ((uint32_t)k >> 1) << 5;
     if(imm_c & (1 << 11))
       imm_c |= 0xff'ff'f8'00;
     memcpy((void*)&SUPER[k<<8|SUPERV_OP_C_S_IMM12__11_5], &imm_c, 4);
