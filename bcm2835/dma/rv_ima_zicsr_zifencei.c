@@ -60,11 +60,11 @@ csr_read_ptr(uint32_t csr)
     case 0xc00:
       return &RV->CYCLEL;
     case 0xc01:
-      return &RV->TIMEL;
+      return &systmr->clo;
     case 0xc80:
       return &RV->CYCLEH;
     case 0xc81:
-      return &RV->TIMEH;
+      return &systmr->chi;
     case 0xf14:
       return &CSR_MHARTID;
     default:
@@ -372,6 +372,8 @@ riscv_build_emulator(emit_ctx *ctx)
     Emit(ctx, bus_(&RV->MIP,0), bus_(HYPER,7<<8|HYPER_SLL8B), 1);
     
     busad $1 = Label(ctx);
+    Emit(ctx, bus(&RV->TIMEH), (busad){ 0x7e00'3008 }, 4);
+    Emit(ctx, bus(&RV->TIMEL), (busad){ 0x7e00'3004 }, 4);
     Geu(ctx, 8, bus_rel_fld($2,+0,FLD_SRC,2), bus(&RV->TIME64), bus(&RV->MTIMECMP64), 0);
     Branch(ctx, $2);
     
@@ -388,20 +390,20 @@ riscv_build_emulator(emit_ctx *ctx)
       busad $0 = Label(ctx);
       volatile uint32_t *dispatch_pcnext = arena_alloc(&ARENA, 256, 256);
       // if pc[0] = 0xfc, then we do full width add
-      Emit(ctx, bus_rel_fld($0,+1,FLD_SRC,0), bus(&RV->PC), 1);
-      // Emit(ctx, bus_rel_fld($0,+2,FLD_SRC,0), bus_(SUPER, SUPER_0xFC_X4), 1);
-      Emit(ctx, bus_rel_fld($0,+2,FLD_NXT,0), bus(dispatch_pcnext), 4);
-      MARK(MARK_FST + 40);
+      // XXX: note that the destination stride is 32, and *not* 31
+      EmitStridedWith(ctx, TI_DST_INC|TI_2DMODE, bus_rel_fld($0,+1,FLD_SRC,0), bus(&RV->PC), 2, 1, 32, 0); // +0
+      Emit(ctx, bus_rel_fld($0,+2,FLD_NXT,0), bus(dispatch_pcnext), 4); // +1
+      Emit(ctx, bus(&RV->PC), bus_(SUPER,SUPER_INC4+2), 1); // +2
 
       dispatch_pcnext[0x3f] = Label(ctx)._0;
-      Inc4(ctx, 4, bus(&RV->PC), bus(&RV->PC));
-      Branch(ctx, bus_rel_cb(Label(ctx), 2));
+      Inc(ctx, 3, bus_(&RV->PC,1), bus_(&RV->PC,1));
+      // Branch(ctx, bus_rel_cb(Label(ctx), 2));
 
       for(int i = 0;i < 0x3f;i++)
         dispatch_pcnext[i] = Label(ctx)._0;
-      busad $1 = Label(ctx);
-      Emit(ctx, bus_rel_fld($1,+1,FLD_SRC,1), bus_(&RV->PC, 0), 1);
-      Emit(ctx, bus_(&RV->PC,0), bus_(SUPER,SUPER_INC4+2), 1);
+      // busad $1 = Label(ctx);
+      // Emit(ctx, bus_rel_fld($1,+1,FLD_SRC,1), bus_(&RV->PC, 0), 1);
+      // Emit(ctx, bus_(&RV->PC,0), bus_(SUPER,SUPER_INC4+2), 1);
 
       // TODO: RV32 "C"
     }
@@ -415,26 +417,14 @@ riscv_build_emulator(emit_ctx *ctx)
     
     busad $cycleup = Label(ctx);
     volatile uint32_t *dispatch_cycle = arena_alloc(&ARENA, 12, 256);
-    Emit(ctx, bus_rel_fld($cycleup,+1,FLD_SRC,1), bus(&RV->CYCLE64), 1);
-    Emit(ctx, bus_rel_fld($cycleup,+2,FLD_SRC,0), bus_(SUPER, SUPERV_MoreCadence), 1);
-    Emit(ctx, bus_rel_fld($cycleup,+4,FLD_NXT,0), bus(dispatch_cycle), 4);
-    Emit(ctx, bus(&RV->TIMEH), (busad){ 0x7e00'3008 }, 4);
-    Emit(ctx, bus(&RV->TIMEL), (busad){ 0x7e00'3004 }, 4);
-
+    EmitStridedWith(ctx, TI_DST_INC|TI_2DMODE, bus_rel_fld($cycleup,+1,FLD_SRC,1), bus(&RV->CYCLE64), 2, 1, 63, 0);
+    Emit(ctx, bus_rel_fld($cycleup,+2,FLD_SRC,0), bus_(SUPER, SUPERV_MoreCadence), 1); // +1
+    Emit(ctx, bus_rel_fld($cycleup,+3,FLD_NXT,0), bus(dispatch_cycle), 4); // +2
+    Emit(ctx, bus(&RV->CYCLE64), bus_(SUPER,SUPER_INC+2), 1); // +3
+    dispatch_cycle[0] = $emu_ifetch._0;
     dispatch_cycle[1] = Label(ctx)._0; // full width increment
-    Inc(ctx, 8, bus(&RV->CYCLE64), bus(&RV->CYCLE64)); // ordinarily: 1 + 8 + 7
+    Inc(ctx, 7, bus_(&RV->CYCLE64, 1), bus_(&RV->CYCLE64, 1)); // ordinarily: 1 + 8 + 7
     Branch(ctx, $emu_ifetch); // go to ifetch. no interrupt gate
-
-    busad $cycleup_thin = Label(ctx);
-    dispatch_cycle[0] = $cycleup_thin._0;
-    Emit(ctx, bus_rel_fld($cycleup_thin,+1,FLD_SRC,1),bus(&RV->CYCLE64), 1);
-    Emit(ctx, bus(&RV->CYCLE64), bus_(SUPER,SUPER_INC+2),1);
-    Branch(ctx, $emu_ifetch);
-
-    busad $cycleup_thin_and_gate = Label(ctx); // thin increment, and run interrupt gate
-    dispatch_cycle[2] = $cycleup_thin_and_gate._0; // != 0xff, so single byte
-    Emit(ctx, bus_rel_fld($cycleup_thin_and_gate,+1,FLD_SRC,1), bus(&RV->CYCLE64), 1);
-    Emit(ctx, bus(&RV->CYCLE64), bus_(SUPER,SUPER_INC+2),1);
 
     // --- SUBSECTION: Interrupt controller
     //  1. External interrupts (UART)
@@ -451,8 +441,8 @@ riscv_build_emulator(emit_ctx *ctx)
     // memory-mapped registers, we should copy from SYSTMR_BASE+4 to TIME64
     // if MSTATUS.MIE == 0, skip to ifetch
 
-
     busad $0 = Label(ctx);
+    dispatch_cycle[2] = $0._0; // != 0xff, so single byte
     volatile uint32_t *mie_dispatch = arena_alloc(&ARENA, 16, 256);
     Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 2), bus(&RV->MSTATUS), 1);
     Emit(ctx, bus_rel_fld($0, +4, FLD_SRC, 2), bus_(HYPER, 0x08 << 8 | HYPER_AND), 1);
