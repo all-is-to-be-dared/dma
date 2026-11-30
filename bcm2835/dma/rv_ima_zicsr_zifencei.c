@@ -2025,7 +2025,8 @@ riscv_build_emulator(emit_ctx *ctx)
 #undef set_t3
 
       busad $sw_normal = Label(ctx);
-      Add(ctx, 4, bus_rel_fld($sw_store, +0, FLD_DST, 0), bus(rs1), bus(rs2));
+      // Add(ctx, 4, bus_rel_fld($sw_store, +0, FLD_DST, 0), bus(rs1), bus(rs2));
+      Emit(ctx, bus_rel_fld($sw_store,+0,FLD_DST,0), bus(sw_addr), 4);
       Branch(ctx, $sw_store);
 
       busad $sw_trie_load, $sw_mmio;
