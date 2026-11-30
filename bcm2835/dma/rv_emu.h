@@ -158,13 +158,21 @@ enum {
   SUPERV_Amo_Funct5x4 = 0x8a, // 1
   SUPERV_IsMmioAddrFromHiByteX4 = 0x8b, // 1
   SUPERV_HandleMPIEOnMRET = 0x8c, // 1
-
-  // 8d, 8e, 8f
+  // 0xfc -> 4
+  // multiple of 32 -> 8
+  // else -> 0
+  SUPERV_MoreCadence = 0x8d, // 1
+  // 8e, 8f
 
   // extract 11:5
   // put the upper four bits in the low position of the second byte, the lower three bits in the high
   // position of the first byte, other two bytes are SEXT
   SUPERV_OP_C_S_IMM12__11_5 = 0x90, // 4
+
+  SUPERV_OP7_DISPATCH_0 = 0xa0, // 4
+  // SUPERV_OP7_DISPATCH_1 = 0xa4, // 4
+  // SUPERV_OP7_DISPATCH_2 = 0xa8, // 4
+  // SUPERV_OP7_DISPATCH_3 = 0xac, // 4
 };
 
 enum {

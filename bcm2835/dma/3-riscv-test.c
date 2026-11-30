@@ -81,12 +81,14 @@ run_riscv_test(const uint8_t *prog, size_t proglen, const char *name, struct dma
   mark = 0;
 
   runinfo = dmakit_timed_run(rsv, RVT_RVVM_ENTRY, RVT_TIMEOUT);
+  uint64_t rtns = dma_run_info_get_time_ns(runinfo) - OVERHEAD;
+  double khz = (double)RV->CYCLE64 * 1'000'000 / (double)rtns;
 
   uint32_t gp = RV->REGS[3];
   bool ok = RV->EMU_STATE == EMU_STATE_DONE && gp == 1;
   bool timed_out = (bool) (runinfo.status & DMA_TIMED_OUT);
   bool error_free = !(runinfo.status & DMA_ERROR_ANY);
-  printf("%-20s %s%s", name, timed_out ? "TIMEOUT" : ok ? "OK" : "FAIL", error_free ? "" : " +ERROR");
+  printf("%-30s %llu/%lluns (%.3fkHz) %s%s", name, RV->CYCLE64, rtns, khz, timed_out ? "TIMEOUT" : ok ? "OK" : "FAIL", error_free ? "" : " +ERROR");
   if(!ok)
     printf(" gp=%08x case=%u pc=%08x mcause=%08x mepc=%08x mtval=%08x mark=%u sta=%x",
        gp, gp >> 1, RV->PC, RV->MCAUSE, RV->MEPC, RV->MTVAL, mark, runinfo.status);

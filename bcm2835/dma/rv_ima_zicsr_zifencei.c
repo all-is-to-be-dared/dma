@@ -207,6 +207,14 @@ INITIALIZER(rv_custom_ops)
       imm_c |= 0xff'ff'f8'00;
     memcpy((void*)&SUPER[k<<8|SUPERV_OP_C_S_IMM12__11_5], &imm_c, 4);
   }
+
+  for(size_t i = 0;i < 256;i++)
+    if(i == 0xff)
+      SUPER[i<<8|SUPERV_MoreCadence] = 4;
+    else if(i % 32 == 0)
+      SUPER[i<<8|SUPERV_MoreCadence] = 8;
+    else
+      SUPER[i<<8|SUPERV_MoreCadence] = 0;
 }
 
 INITIALIZER(bcc_parts)
@@ -328,10 +336,7 @@ riscv_build_emulator(emit_ctx *ctx)
   // --- Instruction fetcher
   {
     $emu_ifetch = Label(ctx);
-    Inc(ctx, 8, bus(&RV->CYCLE64), bus(&RV->CYCLE64));
-
-    busad $ifetch_load = Label(ctx);
-    Emit(ctx, bus_rel_fld($ifetch_load, +1, FLD_SRC, 0), bus(&RV->PC), 4);
+    Emit(ctx, bus_rel_fld($emu_ifetch, +1, FLD_SRC, 0), bus(&RV->PC), 4);
     Emit(ctx, bus(&RV_Decoder.inst), bus_null(), 4);
   }
 
@@ -342,12 +347,15 @@ riscv_build_emulator(emit_ctx *ctx)
   // XXX: If the low bits are _not_ 11, then we branch to $illegal instead.
   //
   // EXT(C): need to take the low bits as well
-  volatile uint32_t *dispatch_op7_hi5 = arena_alloc(&ARENA, 256, 256);
+  // volatile uint32_t *dispatch_op7_hi5 = arena_alloc(&ARENA, 256, 256);
+  static size_t GLOBAL_op7_dispatch_off = SUPERV_OP7_DISPATCH_0;
+  size_t superv_op7_dispatch_off = GLOBAL_op7_dispatch_off;
+  GLOBAL_op7_dispatch_off += 4;
+
   {
     busad $0 = Label(ctx);
     Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus(&RV_Decoder.inst), 1);
-    Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 0), bus_(SUPER, SUPERV_OP5_MASK), 1);
-    Emit(ctx, bus_rel_fld($0, +3, FLD_NXT, 0), bus(dispatch_op7_hi5), 4);
+    Emit(ctx, bus_rel_fld($0,+2,FLD_NXT,0), bus_(SUPER, superv_op7_dispatch_off), 4);
     MARK(MARK_FST + 1);
   }
 
@@ -360,8 +368,9 @@ riscv_build_emulator(emit_ctx *ctx)
   //  - etc.
   {
     busad $2 = Label(ctx);
+    // FLD_NXT gets assigned by the MSTATUS.MIE activation circuit
     Emit(ctx, bus_(&RV->MIP,0), bus_(HYPER,7<<8|HYPER_SLL8B), 1);
-
+    
     busad $1 = Label(ctx);
     Geu(ctx, 8, bus_rel_fld($2,+0,FLD_SRC,2), bus(&RV->TIME64), bus(&RV->MTIMECMP64), 0);
     Branch(ctx, $2);
@@ -374,9 +383,58 @@ riscv_build_emulator(emit_ctx *ctx)
     //
     // EXT(C): increment isn't necessarily 4
     $all_ret_pcnext = Label(ctx);
-    Inc4(ctx, 4, bus(&RV->PC), bus(&RV->PC));
+    // Inc4(ctx, 4, bus(&RV->PC), bus(&RV->PC)); // ordinarily: 1 + 4 + 3 = 8
+    {
+      busad $0 = Label(ctx);
+      volatile uint32_t *dispatch_pcnext = arena_alloc(&ARENA, 256, 256);
+      // if pc[0] = 0xfc, then we do full width add
+      Emit(ctx, bus_rel_fld($0,+1,FLD_SRC,0), bus(&RV->PC), 1);
+      // Emit(ctx, bus_rel_fld($0,+2,FLD_SRC,0), bus_(SUPER, SUPER_0xFC_X4), 1);
+      Emit(ctx, bus_rel_fld($0,+2,FLD_NXT,0), bus(dispatch_pcnext), 4);
+      MARK(MARK_FST + 40);
+
+      dispatch_pcnext[0x3f] = Label(ctx)._0;
+      Inc4(ctx, 4, bus(&RV->PC), bus(&RV->PC));
+      Branch(ctx, bus_rel_cb(Label(ctx), 2));
+
+      for(int i = 0;i < 0x3f;i++)
+        dispatch_pcnext[i] = Label(ctx)._0;
+      busad $1 = Label(ctx);
+      Emit(ctx, bus_rel_fld($1,+1,FLD_SRC,1), bus_(&RV->PC, 0), 1);
+      Emit(ctx, bus_(&RV->PC,0), bus_(SUPER,SUPER_INC4+2), 1);
+
+      // TODO: RV32 "C"
+    }
 
     $all_ret_direct = Label(ctx);
+    
+    // There's a lot of fairly expensive machinery that runs periodically. Basic theory: only run it
+    // every N instructions.
+    // In the same vein, most of the time we only touch the lowest byte of CYCLE64. Thus: only do
+    // the full 8-wide increment if necessary.
+    
+    busad $cycleup = Label(ctx);
+    volatile uint32_t *dispatch_cycle = arena_alloc(&ARENA, 12, 256);
+    Emit(ctx, bus_rel_fld($cycleup,+1,FLD_SRC,1), bus(&RV->CYCLE64), 1);
+    Emit(ctx, bus_rel_fld($cycleup,+2,FLD_SRC,0), bus_(SUPER, SUPERV_MoreCadence), 1);
+    Emit(ctx, bus_rel_fld($cycleup,+4,FLD_NXT,0), bus(dispatch_cycle), 4);
+    Emit(ctx, bus(&RV->TIMEH), (busad){ 0x7e00'3008 }, 4);
+    Emit(ctx, bus(&RV->TIMEL), (busad){ 0x7e00'3004 }, 4);
+
+    dispatch_cycle[1] = Label(ctx)._0; // full width increment
+    Inc(ctx, 8, bus(&RV->CYCLE64), bus(&RV->CYCLE64)); // ordinarily: 1 + 8 + 7
+    Branch(ctx, $emu_ifetch); // go to ifetch. no interrupt gate
+
+    busad $cycleup_thin = Label(ctx);
+    dispatch_cycle[0] = $cycleup_thin._0;
+    Emit(ctx, bus_rel_fld($cycleup_thin,+1,FLD_SRC,1),bus(&RV->CYCLE64), 1);
+    Emit(ctx, bus(&RV->CYCLE64), bus_(SUPER,SUPER_INC+2),1);
+    Branch(ctx, $emu_ifetch);
+
+    busad $cycleup_thin_and_gate = Label(ctx); // thin increment, and run interrupt gate
+    dispatch_cycle[2] = $cycleup_thin_and_gate._0; // != 0xff, so single byte
+    Emit(ctx, bus_rel_fld($cycleup_thin_and_gate,+1,FLD_SRC,1), bus(&RV->CYCLE64), 1);
+    Emit(ctx, bus(&RV->CYCLE64), bus_(SUPER,SUPER_INC+2),1);
 
     // --- SUBSECTION: Interrupt controller
     //  1. External interrupts (UART)
@@ -402,9 +460,6 @@ riscv_build_emulator(emit_ctx *ctx)
     Emit(ctx, bus_rel_fld($0, +4, FLD_SRC, 1), bus_(SUPER, SUPER_Z_X4), 1);
     Emit(ctx, bus_rel_fld($0, +5, FLD_SRC, 0), bus_(HYPER, HYPER_OR), 1);
     Emit(ctx, bus_rel_fld($2, +0, FLD_NXT, 0), bus(mie_dispatch), 4);
-    // Note: this ensures that TIME64 is always <= SYSTMR
-    Emit(ctx, bus(&RV->TIMEH), (busad){ 0x7e00'3008 }, 4);
-    Emit(ctx, bus(&RV->TIMEL), (busad){ 0x7e00'3004 }, 4);
     Branch(ctx, $1);
     mie_dispatch[0] = $emu_ifetch._0; // if MIE=0 AND PRIV=0 then go straight to $emu_ifetch
 
@@ -2407,28 +2462,38 @@ riscv_build_emulator(emit_ctx *ctx)
 
   // --- POPULATE FIRST STAGE DECODER (upper 5 bits of Opcode7)
 
-  for (int i = 0; i < 64; i++)
-    dispatch_op7_hi5[i] = $illegal._0;
+  // for (int i = 0; i < 64; i++)
+  //   dispatch_op7_hi5[i] = $illegal._0;
+#define superv_op7_dispatch_set(x, y) \
+    *(uint32_t*)(SUPER + (x<<8) + superv_op7_dispatch_off) = y._0
 
-  dispatch_op7_hi5[0b01101] = $alu_lui._0;
-  dispatch_op7_hi5[0b00101] = $alu_auipc._0;
-  dispatch_op7_hi5[0b11011] = $alu_jal._0;
-  dispatch_op7_hi5[0b11001] = $alu_jalr._0;
-  dispatch_op7_hi5[0b11000] = $alu_bcc._0;
-  dispatch_op7_hi5[0b00000] = $alu_load._0;
-  dispatch_op7_hi5[0b01000] = $alu_store._0;
-  dispatch_op7_hi5[0b00100] = $alu_imm_arith._0;
-  dispatch_op7_hi5[0b01100] = $alu_reg_arith._0;
-  dispatch_op7_hi5[0b00011] = $alu_fence._0;
-  dispatch_op7_hi5[0b11100] = $alu_env._0;
-  dispatch_op7_hi5[0b01011] = $alu_atomic._0;
+  for(int i = 0;i < 128;i++)
+    superv_op7_dispatch_set(i, $illegal);
 
-  // dispatch_op7_hi5[0b00010] = $emu_custom_0._0;
-  dispatch_op7_hi5[0b01010] = $alu_custom_bulkmem._0;
-  // dispatch_op7_hi5[0b10110] = $emu_custom_2._0;
-  // dispatch_op7_hi5[0b11110] = $emu_custom_3._0;
+  superv_op7_dispatch_set(0b0110111, $alu_lui);
+  superv_op7_dispatch_set(0b0010111, $alu_auipc);
+  superv_op7_dispatch_set(0b1101111, $alu_jal);
+  superv_op7_dispatch_set(0b1100111, $alu_jalr);
+  superv_op7_dispatch_set(0b1100011, $alu_bcc);
+  superv_op7_dispatch_set(0b0000011, $alu_load);
+  superv_op7_dispatch_set(0b0100011, $alu_store);
+  superv_op7_dispatch_set(0b0010011, $alu_imm_arith);
+  superv_op7_dispatch_set(0b0110011, $alu_reg_arith);
+  superv_op7_dispatch_set(0b0001111, $alu_fence);
+  superv_op7_dispatch_set(0b1110011, $alu_env);
+  superv_op7_dispatch_set(0b0101111, $alu_atomic);
+
+  // superv_op7_dispatch_set(0b0001011, $emu_custom_0);
+  superv_op7_dispatch_set(0b0101011, $alu_custom_bulkmem);
+  // superv_op7_dispatch_set(0b1011011, $emu_custom_2);
+  // superv_op7_dispatch_set(0b1111011, $emu_custom_3);
 
   // Having one op5 that's definitely illegal allows us to intercept instructions with illegal lo2
   // at the OP5_MASK level
-  assert(dispatch_op7_hi5[0b11111] == $illegal._0);
+  assert(*(uint32_t*)(SUPER + (0b1111111<<8) + superv_op7_dispatch_off) == $illegal._0);
+
+  for(int i = 128;i<256;i++) {
+    *(uint32_t*)(SUPER + (i<<8) + superv_op7_dispatch_off) =
+      *(uint32_t*)(SUPER + ((i-128)<<8) + superv_op7_dispatch_off);
+  }
 }

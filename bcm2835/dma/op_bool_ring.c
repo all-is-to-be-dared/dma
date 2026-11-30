@@ -57,8 +57,8 @@ Bic(emit_ctx *ctx, size_t width, busad ret, busad lhs, busad rhs)
   busad $0 = Label(ctx);
 
   if(width > 1){
-    EmitStrided(ctx, bus_rel_fld($0, +2, FLD_SRC, 1), lhs, width, 1, 31, 0);
-    EmitStrided(ctx, bus_rel_fld($0, +2, FLD_SRC, 2), rhs, width, 1, 31, 0);
+    EmitStrided(ctx, bus_rel_fld($0, +2, FLD_SRC, 2), lhs, width, 1, 31, 0);
+    EmitStrided(ctx, bus_rel_fld($0, +2, FLD_SRC, 1), rhs, width, 1, 31, 0);
   } else {
     Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 1), lhs, 1);
     Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 2), rhs, 1);

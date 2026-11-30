@@ -6,22 +6,24 @@
 
 
 
-INITIALIZER(4div)
+INITIALIZER(xdiv)
 {
-  for(uint16_t i = 0;i < 256;i++)
+  for(uint16_t i = 0;i < 256;i++) {
     SUPER[i<<8|SUPER_4DIV_X4] = (i % 4) == 0 ? 4 : 0;
+    SUPER[i<<8|SUPER_32DIV_X4] = (i % 32) == 0 ? 4 : 0;
+  }
 }
 
 
 
 
-INITIALIZER(znz)
+INITIALIZER(znz_etc)
 {
-  for(uint16_t i=0;i<256;i++)
+  for(uint16_t i=0;i<256;i++) {
     SUPER[i<<8|SUPER_NZ_X4] = i ? 4 : 0;
-
-  for(uint16_t i=0;i<256;i++)
     SUPER[i<<8|SUPER_Z_X4] = i ? 0 : 4;
+    SUPER[i<<8|SUPER_0xFF_X4] = (i == 0xff) ? 4 : 0;
+  }
 }
 
 

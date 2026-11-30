@@ -61,6 +61,8 @@ enum {
   // gives 4 if x != 0, 0 otherwise
   SUPER_NZ_X4 = 0x0d, // 1
   SUPER_Z_X4 = 0x0e, // 1
+  SUPER_32DIV_X4 = 0x0f, // 1
+  SUPER_0xFF_X4 = 0x10, // 1
 
   // 80 onwards are taken for RV
 };

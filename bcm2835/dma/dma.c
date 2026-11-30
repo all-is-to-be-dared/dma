@@ -52,6 +52,7 @@ __dma_timed_run(hw_dmachan_t* chan, cblk* init_blk, uint64_t timeout_us)
 
   while (__dma_is_active(chan)) {
     if(timeout_us && timeout_us < systmr_read_raw()) {
+      chan->cs &= ~DMA_CS_START;
       timed_out = true;
       break;
     }
@@ -64,7 +65,8 @@ __dma_timed_run(hw_dmachan_t* chan, cblk* init_blk, uint64_t timeout_us)
 
   dsb();
 
-  assert(!chan->conblk_ad._0);
+  if(!timeout_us)
+    assert(!chan->conblk_ad._0);
 
   status = 0;
 

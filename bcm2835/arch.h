@@ -8,11 +8,11 @@ dsb(void)
   __asm__ volatile("mcr p15, 0, %0, c7, c10, 4" ::"r"(0u));
 }
 
-static inline void
-flush_dcache(void)
-{
-  // TODO
-}
+// static inline void
+// flush_dcache(void)
+// {
+//   // TODO
+// }
 
 static inline uint32_t
 cycle_count_read(void)
