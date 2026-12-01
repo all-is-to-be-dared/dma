@@ -170,6 +170,7 @@ enum
 
 enum
 {
+  DMA_CS_RESET = (1 << 31),
   DMA_CS_ERROR = (1 << 8),
   DMA_CS_OUTSTANDING_WRITES = (1 << 6),
   DMA_CS_PAUSED_BY_DREQ = (1 << 5),

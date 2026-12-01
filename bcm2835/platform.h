@@ -43,7 +43,7 @@ typedef struct {
   io32 cmp[4];
 } hw_systmr_t;
 [[maybe_unused]]
-static hw_systmr_t* systmr = (hw_systmr_t*)SYSTMR_BASE;
+static hw_systmr_t *const systmr = (hw_systmr_t*)SYSTMR_BASE;
 
 uint64_t systmr_read_raw(void);
 void systmr_delay_us(uint64_t us);
@@ -66,7 +66,7 @@ typedef union {
   REG(0x28, io32, status1);
 } hw_mbox_t;
 [[maybe_unused]]
-static hw_mbox_t *mbox = (hw_mbox_t*)MBOX_BASE;
+static hw_mbox_t *const mbox = (hw_mbox_t*)MBOX_BASE;
 
 
 /*-------------------------------------------------------------------------------------------------
@@ -84,7 +84,7 @@ typedef union
   REG(0x24, io32, wdog);
 } hw_pwrman_t;
 [[maybe_unused]]
-static hw_pwrman_t* pwrman = (hw_pwrman_t*)PWRMAN_BASE;
+static hw_pwrman_t *const pwrman = (hw_pwrman_t*)PWRMAN_BASE;
 
 [[noreturn]]
 void
@@ -121,7 +121,7 @@ typedef union
   REG(0x98, io32, gppudclk[2]);
 } hw_gpio_t;
 [[maybe_unused]]
-static hw_gpio_t* gpio = (hw_gpio_t*)GPIO_BASE;
+static hw_gpio_t*const gpio = (hw_gpio_t*)GPIO_BASE;
 
 void
 gpio_pin_set_function(
@@ -145,7 +145,7 @@ typedef union
   REG(0x04, io32, enables);
 } hw_aux_t;
 [[maybe_unused]]
-static hw_aux_t* aux = (hw_aux_t*)AUX_BASE;
+static hw_aux_t*const aux = (hw_aux_t*)AUX_BASE;
 
 enum
 {
@@ -173,7 +173,7 @@ typedef struct
 } hw_aux_uart_t;
 static_assert(offsetof(hw_aux_uart_t, baud) == (0x68 - 0x40), "hw_uax_uart_t has wrong layout");
 [[maybe_unused]]
-static hw_aux_uart_t* aux_uart = (hw_aux_uart_t*)AUX_UART_BASE;
+static hw_aux_uart_t*const aux_uart = (hw_aux_uart_t*)AUX_UART_BASE;
 
 void
 aux_uart_init(uint32_t baud_rate);

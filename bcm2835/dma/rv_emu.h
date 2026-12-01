@@ -25,6 +25,7 @@ typedef struct {
   volatile uint32_t MSTATUS;
   volatile uint32_t MSTATUSH;
 
+  volatile uint32_t MCOUNTEREN;
   volatile uint32_t MSCRATCH;
   volatile uint32_t MTVEC;
   volatile uint32_t MIE;
@@ -142,7 +143,11 @@ enum {
   HYPERV_OP_C_CSR32 = 0x9c, // 4
   HYPERV_OP_C_ENV0 = 0xa4, // 1
   HYPERV_PLIC_PRIO_X4 = 0xa5, // 1
-
+  // mstatus = 4, mie = 8, mip = 12, mtvec = 16, u-mode counters = 20, mcounteren = 24, illegal = 28
+  // priv = 32,
+  // else = 0
+  HYPERV_OP_C_CSR_NXTSEL = 0xa6, // 1
+  
   // HYPERV_OP_A_S_IMM12__4_0 = 0xa6, // 1
 };
 enum {
@@ -162,7 +167,8 @@ enum {
   // multiple of 32 -> 8
   // else -> 0
   SUPERV_MoreCadence = 0x8d, // 1
-  // 8e, 8f
+  SUPERV_ForceMStatusByte1 = 0x8e, // 1
+  SUPERV_FUNCT3_X4_NotWrite_X4 = 0x8f, // 1
 
   // extract 11:5
   // put the upper four bits in the low position of the second byte, the lower three bits in the high

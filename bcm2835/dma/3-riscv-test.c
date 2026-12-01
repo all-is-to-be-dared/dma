@@ -13,8 +13,6 @@
 #include <generic/math.h>
 #include <generic/printf.h>
 
-#include "rv32_ima_zicsr_zifencei_tests.inc"
-
 double
 meanlf(const uint64_t *d, size_t n)
 {
@@ -54,31 +52,51 @@ uint64_t OVERHEAD;
 cblk *RVT_RVVM_ENTRY;
 uint64_t RVT_TIMEOUT;
 
-#define RUN_RISCV_TEST(x, y) run_riscv_test(x, sizeof x, y, rsv);
-void
+
+
+
+enum rvt_result {
+  RVT_Pass = 0,
+  RVT_Fail = 1,
+  RVT_Timeout = 2,
+};
+
+
+
+
+// riscv-tests
+
+
+
+
+#include "rv32_ima_zicsr_zifencei_tests.inc"
+
+enum rvt_result
 run_riscv_test(const uint8_t *prog, size_t proglen, const char *name, struct dmakit_reservation rsv)
 {
   assert(0 == (3 & (uintptr_t)prog));
   assert(proglen % 4 == 0);
-
   struct dma_run_info runinfo;
-
   enum
   {
     GUEST_START = 0x0800'0000,
   };
-
   uint8_t *guest = (void *)GUEST_START;
-
   memset(guest, 0, 1 << 20);
   memcpy(guest, prog, proglen);
   memset((void *)RV, 0, sizeof *RV);
+
+
+
 
   RV->PC = bus(guest)._0;
   RV->PRIV = 3;
   RV->AMO_RESERVED = 0xffff'ffff;
   RV->MTIMECMP64 = UINT64_MAX;
   mark = 0;
+
+
+
 
   runinfo = dmakit_timed_run(rsv, RVT_RVVM_ENTRY, RVT_TIMEOUT);
   uint64_t rtns = dma_run_info_get_time_ns(runinfo) - OVERHEAD;
@@ -93,7 +111,120 @@ run_riscv_test(const uint8_t *prog, size_t proglen, const char *name, struct dma
     printf(" gp=%08x case=%u pc=%08x mcause=%08x mepc=%08x mtval=%08x mark=%u sta=%x",
        gp, gp >> 1, RV->PC, RV->MCAUSE, RV->MEPC, RV->MTVAL, mark, runinfo.status);
   printf("\n");
+
+  return ok ? RVT_Pass : timed_out ? RVT_Timeout : RVT_Fail;
 }
+
+void run_riscv_tests(struct dmakit_reservation rsv)
+{
+  int test_count, results[3];
+  test_count = 0;
+  memset(results, 0, sizeof results);
+
+#define RUN_RISCV_TEST(x, y) test_count++;results[run_riscv_test(x, sizeof x, y, rsv)]++;
+  RVTESTS_FOREACH(RUN_RISCV_TEST);
+#undef RUN_RISCV_TEST
+
+  printf("\n");
+  printf("\n");
+  printf("====\n");
+  printf("==== REPORT: riscv-tests\n");
+  printf("====\n");
+  printf("==== REPORT: \x1b[32mPASSED\x1b[0m %d/%d\n", results[RVT_Pass], test_count);
+  printf("==== REPORT: \x1b[31mFAILED\x1b[0m %d/%d\n", results[RVT_Fail], test_count);
+  printf("==== REPORT: \x1b[33mTIMED OUT\x1b[0m %d/%d\n", results[RVT_Timeout], test_count);
+  printf("====\n");
+  printf("\n");
+  printf("\n");
+}
+#undef RVTESTS_FOREACH
+#undef RVTESTS_COUNT
+
+
+
+
+#include "rv32_ima_zicsr_zifencei_arch_tests.inc"
+
+enum rvt_result
+run_riscv_arch_test(const uint8_t *prog, size_t proglen, const char *name, struct dmakit_reservation rsv)
+{
+  assert(0 == (3 & (uintptr_t)prog));
+  assert(proglen % 4 == 0);
+  struct dma_run_info runinfo;
+  enum
+  {
+    GUEST_START = 0x0800'0000,
+    GUEST_OUT_LEN = 0x080F'0000,
+    GUEST_OUT_BUF = 0x080F'0004,
+  };
+  uint8_t *guest = (void *)GUEST_START;
+  memset(guest, 0, 1 << 20);
+  memcpy(guest, prog, proglen);
+  memset((void *)RV, 0, sizeof *RV);
+  volatile uint32_t *guest_out_len = (uint32_t*)GUEST_OUT_LEN;
+  volatile char *guest_out_buf = (char*)GUEST_OUT_BUF;
+
+
+
+
+  RV->PC = bus(guest)._0;
+  RV->PRIV = 3;
+  RV->AMO_RESERVED = 0xffff'ffff;
+  RV->MTIMECMP64 = UINT64_MAX;
+  mark = 0;
+
+
+
+
+  runinfo = dmakit_timed_run(rsv, RVT_RVVM_ENTRY, RVT_TIMEOUT);
+  uint64_t rtns = dma_run_info_get_time_ns(runinfo) - OVERHEAD;
+  double khz = (double)RV->CYCLE64 * 1'000'000 / (double)rtns;
+
+  uint32_t gp = RV->REGS[3];
+  bool ok = RV->EMU_STATE == EMU_STATE_DONE && gp == 1;
+  bool timed_out = (bool) (runinfo.status & DMA_TIMED_OUT);
+  bool error_free = !(runinfo.status & DMA_ERROR_ANY);
+  printf("%-30s %llu/%lluns (%.3fkHz) %s%s", name, RV->CYCLE64, rtns, khz, timed_out ? "TIMEOUT" : ok ? "OK" : "FAIL", error_free ? "" : " +ERROR");
+  if(!ok)
+    printf(" gp=%08x pc=%08x mcause=%08x mepc=%08x mtval=%08x mark=%u sta=%x msg:%d:%.*s",
+       gp, RV->PC, RV->MCAUSE, RV->MEPC, RV->MTVAL, mark, runinfo.status,
+       *guest_out_len,
+       0,// *guest_out_len,
+       guest_out_buf
+     );
+  printf("\n");
+
+  return ok ? RVT_Pass : timed_out ? RVT_Timeout : RVT_Fail;
+}
+
+void run_riscv_arch_tests(struct dmakit_reservation rsv)
+{
+  int test_count, results[3];
+  test_count = 0;
+  memset(results, 0, sizeof results);
+
+#define RUN_RISCV_ARCH_TEST(x,y) test_count++;results[run_riscv_arch_test(x,sizeof x, y, rsv)]++;
+  RVTESTS_FOREACH(RUN_RISCV_ARCH_TEST);
+#undef RUN_RISCV_ARCH_TEST
+
+    printf("\n");
+  printf("\n");
+  printf("====\n");
+  printf("==== REPORT: riscv-arch-tests\n");
+  printf("====\n");
+  printf("==== REPORT: \x1b[32mPASSED\x1b[0m %d/%d\n", results[RVT_Pass], test_count);
+  printf("==== REPORT: \x1b[31mFAILED\x1b[0m %d/%d\n", results[RVT_Fail], test_count);
+  printf("==== REPORT: \x1b[33mTIMED OUT\x1b[0m %d/%d\n", results[RVT_Timeout], test_count);
+  printf("====\n");
+  printf("\n");
+  printf("\n");
+}
+#undef RUN_RISCV_ARCH_TEST
+#undef RVTESTS_FOREACH
+#undef RVTESTS_COUNT
+
+
+
 
 void
 main(void)
@@ -173,9 +304,12 @@ main(void)
 
   RVT_RVVM_ENTRY = Here(&ctx);
   riscv_build_emulator(&ctx);
-  RVT_TIMEOUT = 1'000'000; // 1sec
 
-  RVTESTS_FOREACH(RUN_RISCV_TEST)
+  RVT_TIMEOUT = 1'000'000; // 1sec
+  run_riscv_tests(rsv);
+
+  RVT_TIMEOUT = 10'000'000; // 10sec
+  run_riscv_arch_tests(rsv);
 
   printf("Finished.\n");
 
