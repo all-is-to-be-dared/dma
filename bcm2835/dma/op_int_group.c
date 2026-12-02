@@ -50,6 +50,43 @@ Inc(emit_ctx *ctx, size_t width, busad ret, busad inp)
 
 
 
+INITIALIZER(inc_2)
+{
+  uint16_t i;
+
+  for(i = 0;i < 256;i++) {
+    SUPER[(i<<8|SUPER_INC2)+0] = (i+0) & 0xff;
+    SUPER[(i<<8|SUPER_INC2)+1] = SUPER_INC;
+    SUPER[(i<<8|SUPER_INC2)+2] = (i+2) & 0xff;
+    SUPER[(i<<8|SUPER_INC2)+3] = (i+2)>>8?SUPER_INC+2:SUPER_INC;
+  }
+}
+
+void
+Inc2(emit_ctx *ctx, size_t width, busad ret, busad inp)
+{
+  size_t i;
+  assert(width);
+
+  busad $0 = Label(ctx);
+
+  if (width > 1)
+    EmitStrided(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), inp, width, 1, 63, 0);
+  else
+    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), inp, 1);
+
+  for (i = 0; i < width; i++) {
+    busad $_1 = Label(ctx);
+    Emit(ctx, bus_add(ret, i), bus_(SUPER, SUPER_INC2 + 2), (i < width - 1) ? 2 : 1);
+    if (i < width - 1)
+      // Emit(ctx, bus_rel_fld($_1, +2, FLD_SRC, +0), bus_(SUPER, SUPER_INC4 + 1), 1);
+      Emit(ctx, bus_rel_fld($_1, +2, FLD_SRC, +0), bus_add(ret, i + 1), 1);
+  }
+}
+
+
+
+
 INITIALIZER(inc_4)
 {
   uint16_t i;

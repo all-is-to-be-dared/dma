@@ -496,7 +496,7 @@ riscv_build_emulator(emit_ctx *ctx)
   //
   // EXT(C): need to take the low bits as well
   // volatile uint32_t *dispatch_op7_hi5 = arena_alloc(&ARENA, 256, 256);
-  static size_t GLOBAL_op7_dispatch_off = SUPERV_OP7_DISPATCH_0;
+  static size_t GLOBAL_op7_dispatch_off = RV32IMA_SUPERV_OP7_DISPATCH_0;
   size_t superv_op7_dispatch_off = GLOBAL_op7_dispatch_off;
   GLOBAL_op7_dispatch_off += 4;
 

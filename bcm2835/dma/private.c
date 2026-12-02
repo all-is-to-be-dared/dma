@@ -45,7 +45,7 @@ struct mono
 
 enum
 {
-  MAX_MONO = 1024,
+  MAX_MONO = 4096,
   // MAX_CONTEXT = 256,
 };
 static struct mono MONOS[MAX_MONO];
@@ -222,8 +222,9 @@ uint64_t dma_run_info_get_time_ns(struct dma_run_info info)
   }
 
   T = DC + (k << 32);
-  T *= 1'000'000'000;
+  T *= 1'000'000;
   T /= arm_freq;
+  T *= 1'000;
 
   return T;
 }

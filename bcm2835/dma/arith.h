@@ -63,6 +63,10 @@ enum {
   SUPER_Z_X4 = 0x0e, // 1
   SUPER_32DIV_X4 = 0x0f, // 1
   SUPER_0xFF_X4 = 0x10, // 1
+  
+  // 11, 12, 13
+  
+  SUPER_INC2 = 0x14, // 4
 
   // 80 onwards are taken for RV
 };
@@ -76,6 +80,9 @@ enum {
 
 void
 Inc(emit_ctx* ctx, size_t width, busad ret, busad inp);
+
+void
+Inc2(emit_ctx* ctx, size_t width, busad ret, busad inp);
 
 void
 Inc4(emit_ctx* ctx, size_t width, busad ret, busad inp);

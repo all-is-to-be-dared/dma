@@ -107,6 +107,7 @@ enum {
   MARK_ENV = 1200,
   MARK_ATOMIC = 1300,
   MARK_CUSTOM = 1400,
+  MARK_COMPRESSED = 1500,
 };
 
 enum {
@@ -175,10 +176,18 @@ enum {
   // position of the first byte, other two bytes are SEXT
   SUPERV_OP_C_S_IMM12__11_5 = 0x90, // 4
 
-  SUPERV_OP7_DISPATCH_0 = 0xa0, // 4
-  // SUPERV_OP7_DISPATCH_1 = 0xa4, // 4
-  // SUPERV_OP7_DISPATCH_2 = 0xa8, // 4
-  // SUPERV_OP7_DISPATCH_3 = 0xac, // 4
+};
+enum {
+  // SUPER: a0+, HYPER: c0+
+  RV32IMA_SUPERV_OP7_DISPATCH_0 = 0xa0, // 4
+
+
+
+
+  RV32IMAC_SUPERV_Inc2Overflows_X4 = 0xa0, // 1
+  RV32IMAC_SUPERV_Inc4Overflows_X4 = 0xa1, // 1
+
+  RV32IMAC_HYPERV_OP_A_DISPATCH_0 = 0xc4, // 4
 };
 
 enum {

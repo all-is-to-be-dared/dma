@@ -60,3 +60,42 @@ build $c/3-riscv-test.o: bcm2835_cc $c/3-riscv-test.c
 build $c/rv_ima_zicsr_zifencei.o: bcm2835_cc $c/rv_ima_zicsr_zifencei.c
 
 default $c/3-riscv-test.elf.xz
+
+# --------------------------------------------------------------------------------------------------
+# TARGET: 4-rv32imac-test
+
+build $c/4-rv32imac-test.elf.xz: bcm2835_xz $c/4-rv32imac-test.elf
+build $c/4-rv32imac-test.elf: bcm2835_link $c/4-rv32imac-test.o $c/rv_imac.o $c/plibdma.o $
+  bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
+  ldflags_ext = -Tbcm2835/common.ld
+  libs = bcm2835/libgcc.a
+build $c/4-rv32imac-test.o: bcm2835_cc $c/4-rv32imac-test.c
+build $c/rv_imac.o: bcm2835_cc $c/rv_imac.c
+
+default $c/4-rv32imac-test.elf.xz
+
+# --------------------------------------------------------------------------------------------------
+# TARGET: 5-rvima-linux
+
+build $c/5-rvima-linux.elf.xz: bcm2835_xz $c/5-rvima-linux.elf
+build $c/5-rvima-linux.elf: bcm2835_link $c/5-rvima-linux.o $c/rv_ima_zicsr_zifencei.o $c/plibdma.o $
+  bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
+  ldflags_ext = -Tbcm2835/common.ld
+  libs = bcm2835/libgcc.a
+build $c/5-rvima-linux.o: bcm2835_cc $c/5-rvima-linux.c
+# build $c/rv_imac.o: bcm2835_cc $c/rv_imac.c
+
+default $c/5-rvima-linux.elf.xz
+
+# --------------------------------------------------------------------------------------------------
+# TARGET: 6-rvimac-linux
+
+build $c/6-rvimac-linux.elf.xz: bcm2835_xz $c/6-rvimac-linux.elf
+build $c/6-rvimac-linux.elf: bcm2835_link $c/6-rvimac-linux.o $c/rv_imac.o $c/plibdma.o $
+  bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
+  ldflags_ext = -Tbcm2835/common.ld
+  libs = bcm2835/libgcc.a
+build $c/6-rvimac-linux.o: bcm2835_cc $c/6-rvimac-linux.c
+# build $c/rv_imac.o: bcm2835_cc $c/rv_imac.c
+
+default $c/6-rvimac-linux.elf.xz
