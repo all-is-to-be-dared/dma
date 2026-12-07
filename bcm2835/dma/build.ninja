@@ -6,7 +6,7 @@ c = bcm2835/dma/
 # --------------------------------------------------------------------------------------------------
 # COMMON SOURCES
 
-build $c/arith.o: bcm2835_cc $c/arith.c
+build $c/common_tables.o: bcm2835_cc $c/common_tables.c
 
 build $c/op_bool_group.o: bcm2835_cc $c/op_bool_group.c
 build $c/op_bool_module.o: bcm2835_cc $c/op_bool_module.c
@@ -29,73 +29,96 @@ build $c/private.o: bcm2835_cc $c/private.c
 #      2) add --whole-archive $c/libdma.a --no-whole-archive to ldflags_ext and add $c/libdma.a to
 #      the non-input dependency list. For obvious reasons, neither of these are preferred solutions.
 build $c/plibdma.o: bcm2835_link_partial $
-    $c/dma.o $c/dmakit.o $c/private.o $c/arith.o $
+    $c/dma.o $c/dmakit.o $c/private.o $c/common_tables.o $
     $c/op_bool_group.o $c/op_bool_ring.o $c/op_bool_module.o $
     $c/op_int_group.o $c/op_int_ring.o $c/op_int_eucdom.o $c/op_int_relations.o
 
 
+build $c/rv32ima_zicsr_zifencei.o: bcm2835_cc $c/rv32ima_zicsr_zifencei.c
+build $c/rv32imac_zicsr_zifencei.o: bcm2835_cc $c/rv32imac_zicsr_zifencei.c
+
 
 
 # --------------------------------------------------------------------------------------------------
-# TARGET: 2-arith-test
+# TARGET: 02-arith-test
 
-build $c/2-arith-test.elf.xz: bcm2835_xz $c/2-arith-test.elf
-build $c/2-arith-test.elf: bcm2835_link $c/2-arith-test.o $c/plibdma.o $
+build $c/02-arith-test.elf.xz: bcm2835_xz $c/02-arith-test.elf
+build $c/02-arith-test.elf: bcm2835_link $c/02-arith-test.o $c/plibdma.o $
   bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
   ldflags_ext = -Tbcm2835/common.ld
   libs = bcm2835/libgcc.a
-build $c/2-arith-test.o: bcm2835_cc $c/2-arith-test.c
+build $c/02-arith-test.o: bcm2835_cc $c/02-arith-test.c
 
-default $c/2-arith-test.elf.xz
+default $c/02-arith-test.elf.xz
 
 # --------------------------------------------------------------------------------------------------
-# TARGET: 3-riscv-test
+# TARGET: 11-rv32ima-test
 
-build $c/3-riscv-test.elf.xz: bcm2835_xz $c/3-riscv-test.elf
-build $c/3-riscv-test.elf: bcm2835_link $c/3-riscv-test.o $c/rv_ima_zicsr_zifencei.o $c/plibdma.o $
+build $c/11-rv32ima-test.elf.xz: bcm2835_xz $c/11-rv32ima-test.elf
+build $c/11-rv32ima-test.elf: bcm2835_link $c/11-rv32ima-test.o $c/rv32ima_zicsr_zifencei.o $c/plibdma.o $
   bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
   ldflags_ext = -Tbcm2835/common.ld
   libs = bcm2835/libgcc.a
-build $c/3-riscv-test.o: bcm2835_cc $c/3-riscv-test.c
-build $c/rv_ima_zicsr_zifencei.o: bcm2835_cc $c/rv_ima_zicsr_zifencei.c
+build $c/11-rv32ima-test.o: bcm2835_cc $c/11-rv32ima-test.c
 
-default $c/3-riscv-test.elf.xz
+default $c/11-rv32ima-test.elf.xz
 
 # --------------------------------------------------------------------------------------------------
-# TARGET: 4-rv32imac-test
+# TARGET: 12-rv32ima-linux
 
-build $c/4-rv32imac-test.elf.xz: bcm2835_xz $c/4-rv32imac-test.elf
-build $c/4-rv32imac-test.elf: bcm2835_link $c/4-rv32imac-test.o $c/rv_imac.o $c/plibdma.o $
+build $c/12-rv32ima-linux.elf.xz: bcm2835_xz $c/12-rv32ima-linux.elf
+build $c/12-rv32ima-linux.elf: bcm2835_link $c/12-rv32ima-linux.o $c/rv32ima_zicsr_zifencei.o $c/plibdma.o $
   bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
   ldflags_ext = -Tbcm2835/common.ld
   libs = bcm2835/libgcc.a
-build $c/4-rv32imac-test.o: bcm2835_cc $c/4-rv32imac-test.c
-build $c/rv_imac.o: bcm2835_cc $c/rv_imac.c
+build $c/12-rv32ima-linux.o: bcm2835_cc $c/12-rv32ima-linux.c
 
-default $c/4-rv32imac-test.elf.xz
+default $c/12-rv32ima-linux.elf.xz
 
 # --------------------------------------------------------------------------------------------------
-# TARGET: 5-rvima-linux
+# TARGET: 21-rv32imac-test
 
-build $c/5-rvima-linux.elf.xz: bcm2835_xz $c/5-rvima-linux.elf
-build $c/5-rvima-linux.elf: bcm2835_link $c/5-rvima-linux.o $c/rv_ima_zicsr_zifencei.o $c/plibdma.o $
+build $c/21-rv32imac-test.elf.xz: bcm2835_xz $c/21-rv32imac-test.elf
+build $c/21-rv32imac-test.elf: bcm2835_link $c/21-rv32imac-test.o $c/rv32imac_zicsr_zifencei.o $c/plibdma.o $
   bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
   ldflags_ext = -Tbcm2835/common.ld
   libs = bcm2835/libgcc.a
-build $c/5-rvima-linux.o: bcm2835_cc $c/5-rvima-linux.c
-# build $c/rv_imac.o: bcm2835_cc $c/rv_imac.c
+build $c/21-rv32imac-test.o: bcm2835_cc $c/21-rv32imac-test.c
 
-default $c/5-rvima-linux.elf.xz
+default $c/21-rv32imac-test.elf.xz
 
 # --------------------------------------------------------------------------------------------------
-# TARGET: 6-rvimac-linux
+# TARGET: 22-rv32imac-linux
 
-build $c/6-rvimac-linux.elf.xz: bcm2835_xz $c/6-rvimac-linux.elf
-build $c/6-rvimac-linux.elf: bcm2835_link $c/6-rvimac-linux.o $c/rv_imac.o $c/plibdma.o $
+build $c/22-rv32imac-linux.elf.xz: bcm2835_xz $c/22-rv32imac-linux.elf
+build $c/22-rv32imac-linux.elf: bcm2835_link $c/22-rv32imac-linux.o $c/rv32imac_zicsr_zifencei.o $c/plibdma.o $
   bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
   ldflags_ext = -Tbcm2835/common.ld
   libs = bcm2835/libgcc.a
-build $c/6-rvimac-linux.o: bcm2835_cc $c/6-rvimac-linux.c
-# build $c/rv_imac.o: bcm2835_cc $c/rv_imac.c
+build $c/22-rv32imac-linux.o: bcm2835_cc $c/22-rv32imac-linux.c
 
-default $c/6-rvimac-linux.elf.xz
+default $c/22-rv32imac-linux.elf.xz
+
+# --------------------------------------------------------------------------------------------------
+# TARGET: 31-fifo-extension
+
+build $c/31-fifo-extension.elf.xz: bcm2835_xz $c/31-fifo-extension.elf
+build $c/31-fifo-extension.elf: bcm2835_link $c/31-fifo-extension.o $c/plibdma.o $
+  bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
+  ldflags_ext = -Tbcm2835/common.ld
+  libs = bcm2835/libgcc.a
+build $c/31-fifo-extension.o: bcm2835_cc $c/31-fifo-extension.c
+
+default $c/31-fifo-extension.elf.xz
+
+# --------------------------------------------------------------------------------------------------
+# TARGET: 32-uart-hdlc-offload
+
+build $c/32-uart-hdlc-offload.elf.xz: bcm2835_xz $c/32-uart-hdlc-offload.elf
+build $c/32-uart-hdlc-offload.elf: bcm2835_link $c/32-uart-hdlc-offload.o $c/plibdma.o $
+  bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
+  ldflags_ext = -Tbcm2835/common.ld
+  libs = bcm2835/libgcc.a
+build $c/32-uart-hdlc-offload.o: bcm2835_cc $c/32-uart-hdlc-offload.c
+
+default $c/32-uart-hdlc-offload.elf.xz

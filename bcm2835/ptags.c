@@ -234,3 +234,46 @@ uint32_t ptag_get_measured_clock_rate(enum ptag_clock_id which_clock)
 
   return tag.clock_rate;
 }
+
+void
+ptag_set_clock_rate(enum ptag_clock_id which_clock, uint32_t rate)
+{
+  struct {
+    struct mbox_tag_hdr hdr;
+    uint32_t clock_id;
+    uint32_t rate_hz;
+    uint32_t skip_turbo;
+  } tag = { .hdr = mk_tag_hdr(3, 0x8002, 12), .clock_id = which_clock, .rate_hz = rate, .skip_turbo = 1 };
+
+  if(!mail(ARM_TO_VC, &tag, sizeof tag))
+    panic("ptag_set_clock_rate: failed to set clock rate for clock %d\n", which_clock);
+
+  assert(tag.hdr.code.is_response && tag.hdr.code.resp_size == 8);
+}
+
+void
+ptag_get_clock_rate_limits(enum ptag_clock_id which_clock, uint32_t *min, uint32_t *max)
+{
+  struct
+  {
+    struct mbox_tag_hdr hdr;
+    uint32_t clock_id;
+    uint32_t clock_rate;
+  } tag = { .clock_id = which_clock, .clock_rate = 0 };
+
+  if(max) {
+    tag.hdr = mk_tag_hdr(3, 4, 8);
+    if(!mail(ARM_TO_VC, &tag, sizeof tag))
+      panic("ptag_get_clock_rate_limits: failed to query maximum clock rate for clock %d\n", which_clock);
+    assert(tag.hdr.code.is_response && tag.hdr.code.resp_size == 8);
+    *max = tag.clock_rate;
+  }
+
+  if(min) {
+    tag.hdr = mk_tag_hdr(3, 7, 8);
+    if(!mail(ARM_TO_VC, &tag, sizeof tag))
+      panic("ptag_get_clock_rate_limits: failed to query minimum clock rate for clock %d\n", which_clock);
+    assert(tag.hdr.code.is_response && tag.hdr.code.resp_size == 8);
+    *min = tag.clock_rate;
+  }
+}

@@ -113,6 +113,37 @@ __dma_timed_run(hw_dmachan_t* chan, cblk* init_blk, uint64_t timeout_us)
   };
 }
 
+void
+__dma_launch(hw_dmachan_t *chan, cblk *init_blk)
+{
+  busad init_blk_bus;
+
+  assert(init_blk);
+  init_blk_bus = arm_to_bus((uintptr_t)init_blk);
+
+  dsb();
+
+  chan->debug |= DMA_DEBUG_ERROR_READ | DMA_DEBUG_ERROR_FIFO | DMA_DEBUG_ERROR_AXI_READ_LAST;
+
+  assert(!__dma_is_error(chan));
+  assert(!__dma_is_active(chan));
+
+  COMPILER_BARRIER;
+  dsb();
+  flush_entire_dcache();
+
+  dsb();
+
+  chan->conblk_ad = init_blk_bus;
+  chan->cs = DMA_CS_START;
+
+  dsb();
+
+  COMPILER_BARRIER;
+
+  return;
+}
+
 hw_dmachan_t*
 __dma_channel(enum dma_channel_no no)
 {

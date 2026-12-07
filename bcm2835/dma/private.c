@@ -221,6 +221,7 @@ uint64_t dma_run_info_get_time_ns(struct dma_run_info info)
     k = 0;
   }
 
+  // TODO: bad numerical stability
   T = DC + (k << 32);
   T *= 1'000'000;
   T /= arm_freq;

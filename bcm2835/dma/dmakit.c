@@ -114,3 +114,15 @@ dmakit_timed_run(struct dmakit_reservation rsv, cblk* init_blk, uint64_t timeout
 
 
 
+void
+dmakit_launch(struct dmakit_reservation rsv, cblk *init_blk)
+{
+  hw_dmachan_t *chan;
+
+  chan = __dma_channel(rsv.chan);
+  assert(chan);
+
+  __dma_launch(chan, init_blk);
+
+  return;
+}

@@ -240,6 +240,9 @@ struct dma_run_info
 struct dma_run_info
 __dma_timed_run(hw_dmachan_t *chan, cblk *init_blk, uint64_t timeout_us);
 
+void
+__dma_launch(hw_dmachan_t *chan, cblk *init_blk);
+
 uint64_t dma_run_info_get_time_ns(struct dma_run_info);
 
 
@@ -283,6 +286,9 @@ bool dmakit_channel_is_active(enum dma_channel_no);
 
 struct dma_run_info
 dmakit_timed_run(struct dmakit_reservation rsv, cblk *init_blk, uint64_t timeout_us);
+
+void
+dmakit_launch(struct dmakit_reservation rsv, cblk *init_blk);
 
 
 

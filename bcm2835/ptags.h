@@ -63,3 +63,6 @@ ptag_get_nominal_clock_rate(enum ptag_clock_id which_clock);
 
 void
 ptag_get_clock_rate_limits(enum ptag_clock_id which_clock, uint32_t *min, uint32_t *max);
+
+void
+ptag_set_clock_rate(enum ptag_clock_id which_clock, uint32_t rate);
