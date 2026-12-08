@@ -27,6 +27,8 @@ dmakit_init_channels(void)
 
   for (i = 0; i < DMA_CHAN_COUNT; ++i) {
     channel_reservations[i] = chan_mask & (1 << i) ? NULL : "VideoCore";
+    if(__dma_channel(i)->cs != 8)
+      channel_reservations[i] = channel_reservations[i] ? channel_reservations[i] : "UNKNOWN";
   }
 }
 
@@ -36,12 +38,13 @@ dmakit_channel_acquire(struct dmakit_reservation* rsv, bool allow_lite, const ch
   int i;
 
   for (i = 0; i < 16; ++i) {
-    if (!channel_reservations[i]) {
-      if (!allow_lite && dmakit_channel_is_lite(i))
+    int j = 16 - i - 1;
+    if (!channel_reservations[j]) {
+      if (!allow_lite && dmakit_channel_is_lite(j))
         continue;
 
-      channel_reservations[i] = who;
-      rsv->chan = i;
+      channel_reservations[j] = who;
+      rsv->chan = j;
       return true;
     }
   }
@@ -65,8 +68,9 @@ dmakit_dump_channel_reservations(void)
 
   printf("Channel reservations:\n");
   for (i = DMA_CHAN0; i < DMA_CHAN_COUNT; ++i) {
-    printf("\t%2d - %s\n", i, channel_reservations[i]);
+    printf("%02d:%-12s", i, channel_reservations[i] ? channel_reservations[i] : "");
   }
+  printf("\n");
 }
 
 

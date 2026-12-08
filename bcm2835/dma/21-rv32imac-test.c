@@ -13,38 +13,8 @@
 #include <generic/math.h>
 #include <generic/printf.h>
 
-double
-meanlf(const uint64_t *d, size_t n)
-{
-  uint64_t tot;
-  size_t i;
 
-  if (!n)
-    return 0.;
 
-  tot = 0;
-  for (i = 0; i < n; i++)
-    tot += d[i];
-  return (double)tot / (double)n;
-}
-double
-stdevlf(const uint64_t *d, size_t n)
-{
-  double mean;
-  uint64_t acc;
-  size_t i;
-
-  if (!n)
-    return 0;
-
-  mean = meanlf(d, n);
-
-  acc = 0;
-  for (i = 0; i < n; i++)
-    acc += d[i] * d[i];
-
-  return __builtin_sqrt((double)acc / (double)n - mean * mean);
-}
 
 arena ARENA;
 uint64_t OVERHEAD;

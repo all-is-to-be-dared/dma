@@ -56,19 +56,19 @@ Sll8(emit_ctx* ctx, size_t width, busad ret, busad inp, busad shf8)
 }
 
 void
-Sll(emit_ctx* c, size_t width, busad ret, busad inp, busad shf8)
+Sll(emit_ctx* c, size_t width, busad ret, busad inp, busad shf8, uint32_t specializer)
 {
   busad $0;
   volatile uint8_t *SLL_SHIFT_SELECT, *tmp;
 
   assert(width < 128);
-  SLL_SHIFT_SELECT = MonomorphizeOn(width, ({
+  SLL_SHIFT_SELECT = MonomorphizeOn(specialize(width, specializer), ({
                             uint8_t* t = arena_alloc(&ARENA, 256, 256);
                             for (int i = 0; i < 256; i++)
                               t[i] = width - ((i / 8) % width);
                             t;
                           }));
-  tmp = MonomorphizeOn(width, ({ arena_alloc(&ARENA, 2 * width, 256); }));
+  tmp = MonomorphizeOn(specialize(width, specializer), ({ arena_alloc(&ARENA, 2 * width, 256); }));
 
   Emit(c, bus(tmp), bus(ZERO), width);
   Sll8(c, width, bus_(tmp, width), inp, shf8);
@@ -127,19 +127,19 @@ Srl8(emit_ctx* ctx, size_t width, busad ret, busad inp, busad shf8)
 }
 
 void
-Srl(emit_ctx* c, size_t width, busad ret, busad inp, busad shf8)
+Srl(emit_ctx* c, size_t width, busad ret, busad inp, busad shf8, uint32_t specializer)
 {
   busad $0;
   uint8_t *SRL_SHIFT_SELECT, *tmp;
 
   assert(width < 128);
-  SRL_SHIFT_SELECT = MonomorphizeOn(width, ({
+  SRL_SHIFT_SELECT = MonomorphizeOn(specialize(width, specializer), ({
                             uint8_t* t = arena_alloc(&ARENA, 256, 256);
                             for (int i = 0; i < 256; i++)
                               t[i] = (i / 8) % width;
                             t;
                           }));
-  tmp = MonomorphizeOn(width, ({ arena_alloc(&ARENA, 2 * width, 256); }));
+  tmp = MonomorphizeOn(specialize(width, specializer), ({ arena_alloc(&ARENA, 2 * width, 256); }));
   memset(tmp, 0, 2 * width);
 
 
@@ -212,7 +212,7 @@ Sra8(emit_ctx *c, size_t width, busad ret, busad inp, busad shf8)
 }
 
 void
-Sra(emit_ctx *c, size_t width, busad ret, busad inp, busad shf8)
+Sra(emit_ctx *c, size_t width, busad ret, busad inp, busad shf8, uint32_t specializer)
 {
   busad $0, $1;
   uint8_t *SRA_SHIFT_SELECT, *tmp;
@@ -221,14 +221,14 @@ Sra(emit_ctx *c, size_t width, busad ret, busad inp, busad shf8)
   // TODO: This MAY have a bug where width>16 breaks it (see: $0+2)
   
   // actually the same as SRL_SHIFT SELECT; should merge the two
-  SRA_SHIFT_SELECT = MonomorphizeOn(width, ({
+  SRA_SHIFT_SELECT = MonomorphizeOn(specialize(width, specializer), ({
                                       uint8_t *t = arena_alloc(&ARENA, 256, 256);
                                       for(int i = 0;i < 256;i++)
                                         t[i] = (i / 8) % width;
                                       t;
                                     }));
   // should merge with SLL/SRL
-  tmp = MonomorphizeOn(width, ({ arena_alloc(&ARENA, 2 * width, 256); }));
+  tmp = MonomorphizeOn(specialize(width, specializer), ({ arena_alloc(&ARENA, 2 * width, 256); }));
 
   $0 = Label(c);
   // TODO: check if it's faster to do this in 2dmode

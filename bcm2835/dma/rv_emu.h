@@ -90,6 +90,10 @@ typedef struct {
 
   volatile uint32_t EMU_STATE;
   volatile uint32_t EMU_FUEL;
+  volatile uint32_t MARK;
+
+  volatile busad alignas(256) CSR_SRC_MAP[64];
+  volatile busad alignas(256) CSR_DST_MAP[64];
 } RVState;
 
 enum {
@@ -125,9 +129,6 @@ enum {
   EMU_CUSTOM_3 = 0x0000'007b, // memset
 };
 
-extern volatile RVState RV[1];
-extern volatile uint32_t mark;
-
 enum {
   HYPERV_OP_A_RD = 0x84,
   HYPERV_OP_A_RD_X4 = 0x85,
@@ -139,8 +140,8 @@ enum {
   // available: 4b
   HYPERV_OP_IMM12_SEXTW = 0x8c, // 4
 
-  HYPERV_OP_C_CSR_SRC = 0x94, // 4
-  HYPERV_OP_C_CSR_DST = 0x98, // 4
+  // HYPERV_OP_C_CSR_SRC = 0x94, // 4
+  // HYPERV_OP_C_CSR_DST = 0x98, // 4
   HYPERV_OP_C_CSR32 = 0x9c, // 4
   HYPERV_OP_C_ENV0 = 0xa4, // 1
   HYPERV_PLIC_PRIO_X4 = 0xa5, // 1
@@ -148,6 +149,8 @@ enum {
   // priv = 32,
   // else = 0
   HYPERV_OP_C_CSR_NXTSEL = 0xa6, // 1
+  HYPERV_OP_C_CSR_SRC_IDX = 0xa7, // 1
+  HYPERV_OP_C_CSR_DST_IDX = 0xa8, // 1
   
   // HYPERV_OP_A_S_IMM12__4_0 = 0xa6, // 1
 };
@@ -184,6 +187,7 @@ enum {
 
 
 
+
   RV32IMAC_SUPERV_Inc2Overflows_X4 = 0xa0, // 1
   RV32IMAC_SUPERV_Inc4Overflows_X4 = 0xa1, // 1
 
@@ -206,7 +210,7 @@ enum {
 };
 
 void
-riscv_build_emulator(emit_ctx *ctx);
+riscv_build_emulator(volatile RVState *RV, emit_ctx *ctx);
 
 enum {
   EMU_SYSMEM_MMIO_HIGH = 0x0100'0000,

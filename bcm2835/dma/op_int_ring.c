@@ -57,7 +57,7 @@ log256u(inter_t x)
 
 // Symmetric (NxN) Widening (->2N) Unsigned Multiplication.
 void
-UMulW(emit_ctx *ctx, size_t width, busad ret_w, busad lhs, busad rhs)
+UMulW(emit_ctx *ctx, size_t width, busad ret_w, busad lhs, busad rhs, uint32_t specializer)
 {
   assert(width);
 
@@ -112,7 +112,7 @@ UMulW(emit_ctx *ctx, size_t width, busad ret_w, busad lhs, busad rhs)
 
 
     uint8_t *inter =
-      MonomorphizeOn(layer_multiplies << 16 | layer, arena_alloc(&ARENA, actual_interwidth, 4));
+      MonomorphizeOn(specialize(layer_multiplies << 16 | layer, specializer), arena_alloc(&ARENA, actual_interwidth, 4));
     // char probe_name_buf[32];
     // snprintf(probe_name_buf, sizeof probe_name_buf, "o_%d", layer);
     // Probe(probe_name_buf, inter, actual_interwidth);
@@ -183,7 +183,7 @@ UMulW(emit_ctx *ctx, size_t width, busad ret_w, busad lhs, busad rhs)
 }
 
 void
-UMul(emit_ctx *ctx, size_t width, busad ret, busad lhs, busad rhs)
+UMul(emit_ctx *ctx, size_t width, busad ret, busad lhs, busad rhs, uint32_t specializer)
 {
   assert(width);
 
@@ -232,7 +232,7 @@ UMul(emit_ctx *ctx, size_t width, busad ret, busad lhs, busad rhs)
     const size_t theoretical_interwidth = log256u(intermax + 0xFE01 * (layer_multiplies - 1));
     const size_t actual_interwidth = min(theoretical_interwidth, width - layer);
 
-    uint8_t *inter = MonomorphizeOn(layer_multiplies << 16 | layer, arena_alloc(&ARENA, actual_interwidth, 4));
+    uint8_t *inter = MonomorphizeOn(specialize(layer_multiplies << 16 | layer, specializer), arena_alloc(&ARENA, actual_interwidth, 4));
 
     for(size_t i = 0;i < layer_multiplies;i++) {
       const size_t carry_load_width = min(log256u(intermax), width - layer);

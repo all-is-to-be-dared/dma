@@ -184,7 +184,7 @@ enum
 
 typedef struct
 {
-  io32 cs;
+  alignas(0x100) io32 cs;
   volatile busad conblk_ad;
   io32 _ti;
   io32 _source_ad;
@@ -193,7 +193,7 @@ typedef struct
   io32 _stride;
   io32 _nextconbk;
   io32 debug;
-} hw_dmachan_t __attribute__((aligned(0x100)));
+} hw_dmachan_t;
 static_assert(offsetof(hw_dmachan_t, debug) == 0x20);
 
 hw_dmachan_t *

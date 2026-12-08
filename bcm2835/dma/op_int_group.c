@@ -223,7 +223,7 @@ Sub(emit_ctx *ctx, size_t width, busad ret, busad lhs, busad rhs)
 
 
 void
-Neg(emit_ctx *ctx, size_t width, busad ret, busad inp)
+Neg(emit_ctx *ctx, size_t width, busad ret, busad inp, uint32_t specializer)
 {
   volatile uint8_t *tmp;
 
@@ -231,7 +231,7 @@ Neg(emit_ctx *ctx, size_t width, busad ret, busad inp)
 
   assert(width < 256);
 
-  tmp = MonomorphizeOn(width, ({ arena_alloc(&ARENA, width, min(min(width, 4), 16)); }));
+  tmp = MonomorphizeOn(specialize(width, specializer), ({ arena_alloc(&ARENA, width, min(min(width, 4), 16)); }));
 
   Not(ctx, width, bus(tmp), inp);
   Inc(ctx, width, ret, bus(tmp));

@@ -13,42 +13,9 @@
 #include <generic/math.h>
 #include <generic/printf.h>
 
-double
-meanlf(const uint64_t *d, size_t n)
-{
-  uint64_t tot;
-  size_t i;
-
-  if (!n)
-    return 0.;
-
-  tot = 0;
-  for (i = 0; i < n; i++)
-    tot += d[i];
-  return (double)tot / (double)n;
-}
-double
-stdevlf(const uint64_t *d, size_t n)
-{
-  double mean;
-  uint64_t acc;
-  size_t i;
-
-  if (!n)
-    return 0;
-
-  mean = meanlf(d, n);
-
-  acc = 0;
-  for (i = 0; i < n; i++)
-    acc += d[i] * d[i];
-
-  return __builtin_sqrt((double)acc / (double)n - mean * mean);
-}
-
 arena ARENA;
 uint64_t OVERHEAD;
-
+RVState RVVM[1];
 cblk *RVVM_ENTRY;
 
 
@@ -72,7 +39,7 @@ run_linux(const uint8_t *prog, size_t proglen, const char *name, struct dmakit_r
   printf("[5-rvima-linux] zeroed [%p,%p)\n", guest, guest + (1<<24));
   memcpy(guest, prog, proglen);
   printf("[5-rvima-linux] loaded kernel at %p\n", guest);
-  memset((void *)RV, 0, sizeof *RV);
+  memset((void *)RVVM, 0, offsetof(RVState, CSR_SRC_MAP));
 
   printf("[5-rvima-linux] launching\n");
 
@@ -104,23 +71,23 @@ run_linux(const uint8_t *prog, size_t proglen, const char *name, struct dmakit_r
   
 
 
-  RV->PC = bus(guest)._0;
-  RV->PRIV = 3;
-  RV->AMO_RESERVED = 0xffff'ffff;
-  RV->MTIMECMP64 = UINT64_MAX;
-  mark = 0;
+  RVVM->PC = bus(guest)._0;
+  RVVM->PRIV = 3;
+  RVVM->AMO_RESERVED = 0xffff'ffff;
+  RVVM->MTIMECMP64 = UINT64_MAX;
+  RVVM->MARK = 0;
 
 
 
 
   runinfo = dmakit_timed_run(rsv, RVVM_ENTRY, 0);
   uint64_t rtns = dma_run_info_get_time_ns(runinfo) - OVERHEAD;
-  double khz = (double)RV->CYCLE64 * 1'000'000. / (double)rtns;
+  double khz = (double)RVVM->CYCLE64 * 1'000'000. / (double)rtns;
 
   gpio_pin_set_function(14, FSEL_ALT5);
   gpio_pin_set_function(15, FSEL_ALT5);
 
-  printf("\n\n\n\n\n\n\nLinux. %llu/%lluns (%.3fkHz)\n\n\n\n\n\n\n", RV->CYCLE64, rtns, khz);
+  printf("\n\n\n\n\n\n\nLinux. %llu/%lluns (%.3fkHz)\n\n\n\n\n\n\n", RVVM->CYCLE64, rtns, khz);
 }
 
 
@@ -203,7 +170,7 @@ main(void)
   printf("Basal overhead (1xDST_IGN): %lldns\n", OVERHEAD);
 
   RVVM_ENTRY = Here(&ctx);
-  riscv_build_emulator(&ctx);
+  riscv_build_emulator(RVVM, &ctx);
 
   run_linux(LINUX,_Countof(LINUX), "Linux", rsv);
 

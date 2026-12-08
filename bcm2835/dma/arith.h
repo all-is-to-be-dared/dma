@@ -16,6 +16,14 @@ extern volatile uint8_t *HYPER;
 extern volatile uint8_t *QHAT, *RHAT;
 extern volatile uint8_t alignas(1 << 16) SUPER[1 << 16];
 
+static inline uint64_t specialize(size_t width, uint32_t specializer)
+{
+  uint64_t x = width;
+  x<<=32;
+  x |= specializer;
+  return x;
+}
+
 enum
 {
   // Note: x0-x3 are all reserved
@@ -94,23 +102,23 @@ void
 Sub(emit_ctx* ctx, size_t width, busad ret, busad lhs, busad rhs);
 
 void
-Neg(emit_ctx *ctx, size_t width, busad ret, busad inp);
+Neg(emit_ctx *ctx, size_t width, busad ret, busad inp, uint32_t SPEC);
 
 // Ring of Integers (arith_int_ring.c)
 
 void
-UMulW(emit_ctx *ctx, size_t width, busad ret_wide, busad lhs, busad rhs);
+UMulW(emit_ctx *ctx, size_t width, busad ret_wide, busad lhs, busad rhs, uint32_t SPEC);
 
 void
-UMul(emit_ctx *ctx, size_t width, busad ret, busad lhs, busad rhs);
+UMul(emit_ctx *ctx, size_t width, busad ret, busad lhs, busad rhs, uint32_t SPEC);
 
 // Euclidean Domain of Integers (arith_int_ed.c)
 
 void
-UDiv32(emit_ctx *ctx, busad quot, busad rem, busad num, busad den);
+UDiv32(emit_ctx *ctx, busad quot, busad rem, busad num, busad den, uint32_t SPEC);
 
 void
-SDiv32(emit_ctx *ctx, busad quot, busad rem, busad num, busad den);
+SDiv32(emit_ctx *ctx, busad quot, busad rem, busad num, busad den, uint32_t SPEC);
 
 // -------------------------------------------------------------------------------------------------
 // Integer Bitwise Operations
@@ -134,19 +142,19 @@ void
 Sll8(emit_ctx *ctx, size_t width, busad ret, busad inp, busad shf);
 
 void
-Sll(emit_ctx *ctx, size_t width, busad ret, busad inp, busad shf);
+Sll(emit_ctx *ctx, size_t width, busad ret, busad inp, busad shf, uint32_t SPEC);
 
 void
 Srl8(emit_ctx *ctx, size_t width, busad ret, busad inp, busad shf);
 
 void
-Srl(emit_ctx *ctx, size_t width, busad ret, busad inp, busad shf);
+Srl(emit_ctx *ctx, size_t width, busad ret, busad inp, busad shf, uint32_t SPEC);
 
 void
 Sra8(emit_ctx *ctx, size_t width, busad ret, busad inp, busad shf);
 
 void
-Sra(emit_ctx *ctx, size_t width, busad ret, busad inp, busad shf);
+Sra(emit_ctx *ctx, size_t width, busad ret, busad inp, busad shf, uint32_t SPEc);
 
 // -------------------------------------------------------------------------------------------------
 // Integer Comparison Operations

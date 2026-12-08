@@ -125,8 +125,8 @@ __dma_launch(hw_dmachan_t *chan, cblk *init_blk)
 
   chan->debug |= DMA_DEBUG_ERROR_READ | DMA_DEBUG_ERROR_FIFO | DMA_DEBUG_ERROR_AXI_READ_LAST;
 
-  assert(!__dma_is_error(chan));
   assert(!__dma_is_active(chan));
+  assert(!__dma_is_error(chan), "chan(%p)->cs(%p): %08x\n", chan, &chan->cs, chan->cs);
 
   COMPILER_BARRIER;
   dsb();

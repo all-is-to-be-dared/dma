@@ -7,18 +7,25 @@
 
 #define MORE_COMPLIANT_CSRS 1
 
-volatile RVState RV[1];
+// volatile RVState RV[1];
 
 static volatile uint32_t CSR_SINK;
 static volatile uint32_t CSR_MISA = 0x40101101; // RV32IMA + Zicsr/Zifencei-ish enough for probes.
 static volatile uint32_t CSR_MHARTID = 0;
 
-struct csr_info
+struct csr_base_info
 {
   uint16_t number;
   volatile uint32_t *read_ptr;
   volatile uint32_t *write_ptr;
-  uint8_t nextsel;
+  uint8_t ctrl;
+};
+
+struct csr_info
+{
+  uint16_t number;
+  uint8_t read_idx, write_idx;
+  uint8_t ctrl;
 };
 
 enum
@@ -35,207 +42,204 @@ enum
   CSRNS_Mgeneric_ro = 36,
   CSRNS_Mepc = 40,
 };
-static const struct csr_info CSRS[] = {
-  { 0x300, &RV->MSTATUS, &RV->MSTATUS, CSRNS_Mstatus },
-  { 0x301, &CSR_MISA, 0, CSRNS_Mgeneric },
-  { 0x304, &RV->MIE, &RV->MIE, CSRNS_Mie },
-  { 0x305, &RV->MTVEC, &RV->MTVEC, CSRNS_Mtvec },
-  { 0x306, &RV->MCOUNTEREN, &RV->MCOUNTEREN, CSRNS_Mcounteren },
-  { 0x30a, 0, 0, CSRNS_Mgeneric }, // menvcfg
-  { 0x310, 0, 0, CSRNS_Mgeneric }, // mstatush
-  { 0x31a, 0, 0, CSRNS_Mgeneric }, // menvcfgh
 
-  { 0x323, 0, 0, CSRNS_Mgeneric }, // mhpmevent3
-  { 0x324, 0, 0, CSRNS_Mgeneric },
-  { 0x325, 0, 0, CSRNS_Mgeneric },
-  { 0x326, 0, 0, CSRNS_Mgeneric },
-  { 0x327, 0, 0, CSRNS_Mgeneric },
-  { 0x328, 0, 0, CSRNS_Mgeneric },
-  { 0x329, 0, 0, CSRNS_Mgeneric },
-  { 0x32a, 0, 0, CSRNS_Mgeneric },
-  { 0x32b, 0, 0, CSRNS_Mgeneric },
-  { 0x32c, 0, 0, CSRNS_Mgeneric },
-  { 0x32d, 0, 0, CSRNS_Mgeneric },
-  { 0x32e, 0, 0, CSRNS_Mgeneric },
-  { 0x32f, 0, 0, CSRNS_Mgeneric },
-  { 0x330, 0, 0, CSRNS_Mgeneric },
-  { 0x331, 0, 0, CSRNS_Mgeneric },
-  { 0x332, 0, 0, CSRNS_Mgeneric },
-  { 0x333, 0, 0, CSRNS_Mgeneric },
-  { 0x334, 0, 0, CSRNS_Mgeneric },
-  { 0x335, 0, 0, CSRNS_Mgeneric },
-  { 0x336, 0, 0, CSRNS_Mgeneric },
-  { 0x337, 0, 0, CSRNS_Mgeneric },
-  { 0x338, 0, 0, CSRNS_Mgeneric },
-  { 0x339, 0, 0, CSRNS_Mgeneric },
-  { 0x33a, 0, 0, CSRNS_Mgeneric },
-  { 0x33b, 0, 0, CSRNS_Mgeneric },
-  { 0x33c, 0, 0, CSRNS_Mgeneric },
-  { 0x33d, 0, 0, CSRNS_Mgeneric },
-  { 0x33e, 0, 0, CSRNS_Mgeneric },
-  { 0x33f, 0, 0, CSRNS_Mgeneric }, // mhpmevent31
-
-  { 0x340, &RV->MSCRATCH, &RV->MSCRATCH, CSRNS_Mgeneric },
-  { 0x341, &RV->MEPC, &RV->MEPC, CSRNS_Mepc },
-  { 0x342, &RV->MCAUSE, &RV->MCAUSE, CSRNS_Mgeneric },
-  { 0x343, &RV->MTVAL, &RV->MTVAL, CSRNS_Mgeneric },
-  { 0x344, &RV->MIP, 0, CSRNS_Mip },
-
-  { 0x7a0, 0, 0, CSRNS_Mgeneric }, // tselect
-  { 0x7a1, 0, 0, CSRNS_Mgeneric }, // tdata1
-  { 0x7a2, 0, 0, CSRNS_Mgeneric }, // tdata2
-  { 0x7a3, 0, 0, CSRNS_Mgeneric }, // tdata3
-
-  { 0xb00, &RV->CYCLEL, 0, CSRNS_Mgeneric }, // mcycle
-  { 0xb02, &RV->CYCLEL, 0, CSRNS_Mgeneric }, // minstret
-  { 0xb03, 0, 0, CSRNS_Mgeneric },           // hpmcounter3
-  { 0xb04, 0, 0, CSRNS_Mgeneric },
-  { 0xb05, 0, 0, CSRNS_Mgeneric },
-  { 0xb06, 0, 0, CSRNS_Mgeneric },
-  { 0xb07, 0, 0, CSRNS_Mgeneric },
-  { 0xb08, 0, 0, CSRNS_Mgeneric },
-  { 0xb09, 0, 0, CSRNS_Mgeneric },
-  { 0xb0a, 0, 0, CSRNS_Mgeneric },
-  { 0xb0b, 0, 0, CSRNS_Mgeneric },
-  { 0xb0c, 0, 0, CSRNS_Mgeneric },
-  { 0xb0d, 0, 0, CSRNS_Mgeneric },
-  { 0xb0e, 0, 0, CSRNS_Mgeneric },
-  { 0xb0f, 0, 0, CSRNS_Mgeneric },
-  { 0xb10, 0, 0, CSRNS_Mgeneric },
-  { 0xb11, 0, 0, CSRNS_Mgeneric },
-  { 0xb12, 0, 0, CSRNS_Mgeneric },
-  { 0xb13, 0, 0, CSRNS_Mgeneric },
-  { 0xb14, 0, 0, CSRNS_Mgeneric },
-  { 0xb15, 0, 0, CSRNS_Mgeneric },
-  { 0xb16, 0, 0, CSRNS_Mgeneric },
-  { 0xb17, 0, 0, CSRNS_Mgeneric },
-  { 0xb18, 0, 0, CSRNS_Mgeneric },
-  { 0xb19, 0, 0, CSRNS_Mgeneric },
-  { 0xb1a, 0, 0, CSRNS_Mgeneric },
-  { 0xb1b, 0, 0, CSRNS_Mgeneric },
-  { 0xb1c, 0, 0, CSRNS_Mgeneric },
-  { 0xb1d, 0, 0, CSRNS_Mgeneric },
-  { 0xb1e, 0, 0, CSRNS_Mgeneric },
-  { 0xb1f, 0, 0, CSRNS_Mgeneric },           // hpmcounter31
-  { 0xb80, &RV->CYCLEH, 0, CSRNS_Mgeneric }, // mcycleh,
-  { 0xb82, &RV->CYCLEH, 0, CSRNS_Mgeneric }, // minstreth
-  { 0xb83, 0, 0, CSRNS_Mgeneric },           // hpmcounter3
-  { 0xb84, 0, 0, CSRNS_Mgeneric },
-  { 0xb85, 0, 0, CSRNS_Mgeneric },
-  { 0xb86, 0, 0, CSRNS_Mgeneric },
-  { 0xb87, 0, 0, CSRNS_Mgeneric },
-  { 0xb88, 0, 0, CSRNS_Mgeneric },
-  { 0xb89, 0, 0, CSRNS_Mgeneric },
-  { 0xb8a, 0, 0, CSRNS_Mgeneric },
-  { 0xb8b, 0, 0, CSRNS_Mgeneric },
-  { 0xb8c, 0, 0, CSRNS_Mgeneric },
-  { 0xb8d, 0, 0, CSRNS_Mgeneric },
-  { 0xb8e, 0, 0, CSRNS_Mgeneric },
-  { 0xb8f, 0, 0, CSRNS_Mgeneric },
-  { 0xb90, 0, 0, CSRNS_Mgeneric },
-  { 0xb91, 0, 0, CSRNS_Mgeneric },
-  { 0xb92, 0, 0, CSRNS_Mgeneric },
-  { 0xb93, 0, 0, CSRNS_Mgeneric },
-  { 0xb94, 0, 0, CSRNS_Mgeneric },
-  { 0xb95, 0, 0, CSRNS_Mgeneric },
-  { 0xb96, 0, 0, CSRNS_Mgeneric },
-  { 0xb97, 0, 0, CSRNS_Mgeneric },
-  { 0xb98, 0, 0, CSRNS_Mgeneric },
-  { 0xb99, 0, 0, CSRNS_Mgeneric },
-  { 0xb9a, 0, 0, CSRNS_Mgeneric },
-  { 0xb9b, 0, 0, CSRNS_Mgeneric },
-  { 0xb9c, 0, 0, CSRNS_Mgeneric },
-  { 0xb9d, 0, 0, CSRNS_Mgeneric },
-  { 0xb9e, 0, 0, CSRNS_Mgeneric },
-  { 0xb9f, 0, 0, CSRNS_Mgeneric }, // hpmcounterh31
-
-  { 0xc00, &RV->CYCLEL, 0, CSRNS_Ucounters },  // cycle
-  { 0xc01, &systmr->clo, 0, CSRNS_Ucounters }, // time
-  { 0xc02, &RV->CYCLEL, 0, CSRNS_Ucounters },  // instret
-  { 0xc80, &RV->CYCLEH, 0, CSRNS_Ucounters },  // cycleh
-  { 0xc81, &systmr->chi, 0, CSRNS_Ucounters }, // timeh
-  { 0xc82, &RV->CYCLEH, 0, CSRNS_Ucounters },  // instreth
-
-  { 0xf11, 0, 0, CSRNS_Mgeneric_ro },            // mvendorid
-  { 0xf12, 0, 0, CSRNS_Mgeneric_ro },            // marchid
-  { 0xf13, 0, 0, CSRNS_Mgeneric_ro },            // mimpid
-  { 0xf14, &CSR_MHARTID, 0, CSRNS_Mgeneric_ro }, // mhartid
-  { 0xf15, 0, 0, CSRNS_Mgeneric_ro },            // mconfigptr
-};
-
-static volatile uint32_t *
-csr_read_ptr(uint32_t csr)
+typedef struct
 {
-  // switch (csr) {
-  //   case 0x300: return &RV->MSTATUS;
-  //   case 0x301: return &CSR_MISA;
-  //   case 0x304: return &RV->MIE;
-  //   case 0x305: return &RV->MTVEC;
-  //   case 0x306: return &RV->MCOUNTEREN;
-  //   case 0x340: return &RV->MSCRATCH;
-  //   case 0x341: return &RV->MEPC;
-  //   case 0x342: return &RV->MCAUSE;
-  //   case 0x343: return &RV->MTVAL;
-  //   case 0x344: return &RV->MIP;
-  //   case 0xb00: return &RV->CYCLEL;
-  //   case 0xb02: return &RV->CYCLEL; // minstret
-  //   case 0xb80: return &RV->CYCLEH;
-  //   case 0xb82: return &RV->CYCLEH; // minstreth
-  //   case 0xc00: return &RV->CYCLEL;
-  //   case 0xc01: return &systmr->clo;
-  //   case 0xc02: return &RV->CYCLEL; // instret
-  //   case 0xc80: return &RV->CYCLEH;
-  //   case 0xc81: return &systmr->chi;
-  //   case 0xc82: return &RV->CYCLEH; // instreth
-  //   case 0xf14: return &CSR_MHARTID;
-  //   default: return (uint32_t *)ZERO;
-  // }
-  for (int i = 0; i < _Countof(CSRS); i++)
-    if (CSRS[i].number == csr)
-      return CSRS[i].read_ptr ? CSRS[i].read_ptr : (void *)ZERO;
-  return (uint32_t *)ZERO;
+  struct csr_info *csrs;
+  size_t count;
+} CSRBlock;
+
+CSRBlock
+csr_block_new(volatile RVState *RV)
+{
+  const struct csr_base_info CSRS[] = {
+    { 0x300, &RV->MSTATUS, &RV->MSTATUS, CSRNS_Mstatus },
+    { 0x301, &CSR_MISA, 0, CSRNS_Mgeneric },
+    { 0x304, &RV->MIE, &RV->MIE, CSRNS_Mie },
+    { 0x305, &RV->MTVEC, &RV->MTVEC, CSRNS_Mtvec },
+    { 0x306, &RV->MCOUNTEREN, &RV->MCOUNTEREN, CSRNS_Mcounteren },
+    { 0x30a, 0, 0, CSRNS_Mgeneric }, // menvcfg
+    { 0x310, 0, 0, CSRNS_Mgeneric }, // mstatush
+    { 0x31a, 0, 0, CSRNS_Mgeneric }, // menvcfgh
+
+    { 0x323, 0, 0, CSRNS_Mgeneric }, // mhpmevent3
+    { 0x324, 0, 0, CSRNS_Mgeneric },
+    { 0x325, 0, 0, CSRNS_Mgeneric },
+    { 0x326, 0, 0, CSRNS_Mgeneric },
+    { 0x327, 0, 0, CSRNS_Mgeneric },
+    { 0x328, 0, 0, CSRNS_Mgeneric },
+    { 0x329, 0, 0, CSRNS_Mgeneric },
+    { 0x32a, 0, 0, CSRNS_Mgeneric },
+    { 0x32b, 0, 0, CSRNS_Mgeneric },
+    { 0x32c, 0, 0, CSRNS_Mgeneric },
+    { 0x32d, 0, 0, CSRNS_Mgeneric },
+    { 0x32e, 0, 0, CSRNS_Mgeneric },
+    { 0x32f, 0, 0, CSRNS_Mgeneric },
+    { 0x330, 0, 0, CSRNS_Mgeneric },
+    { 0x331, 0, 0, CSRNS_Mgeneric },
+    { 0x332, 0, 0, CSRNS_Mgeneric },
+    { 0x333, 0, 0, CSRNS_Mgeneric },
+    { 0x334, 0, 0, CSRNS_Mgeneric },
+    { 0x335, 0, 0, CSRNS_Mgeneric },
+    { 0x336, 0, 0, CSRNS_Mgeneric },
+    { 0x337, 0, 0, CSRNS_Mgeneric },
+    { 0x338, 0, 0, CSRNS_Mgeneric },
+    { 0x339, 0, 0, CSRNS_Mgeneric },
+    { 0x33a, 0, 0, CSRNS_Mgeneric },
+    { 0x33b, 0, 0, CSRNS_Mgeneric },
+    { 0x33c, 0, 0, CSRNS_Mgeneric },
+    { 0x33d, 0, 0, CSRNS_Mgeneric },
+    { 0x33e, 0, 0, CSRNS_Mgeneric },
+    { 0x33f, 0, 0, CSRNS_Mgeneric }, // mhpmevent31
+
+    { 0x340, &RV->MSCRATCH, &RV->MSCRATCH, CSRNS_Mgeneric },
+    { 0x341, &RV->MEPC, &RV->MEPC, CSRNS_Mepc },
+    { 0x342, &RV->MCAUSE, &RV->MCAUSE, CSRNS_Mgeneric },
+    { 0x343, &RV->MTVAL, &RV->MTVAL, CSRNS_Mgeneric },
+    { 0x344, &RV->MIP, 0, CSRNS_Mip },
+
+    { 0x7a0, 0, 0, CSRNS_Mgeneric }, // tselect
+    { 0x7a1, 0, 0, CSRNS_Mgeneric }, // tdata1
+    { 0x7a2, 0, 0, CSRNS_Mgeneric }, // tdata2
+    { 0x7a3, 0, 0, CSRNS_Mgeneric }, // tdata3
+
+    { 0xb00, &RV->CYCLEL, 0, CSRNS_Mgeneric }, // mcycle
+    { 0xb02, &RV->CYCLEL, 0, CSRNS_Mgeneric }, // minstret
+    { 0xb03, 0, 0, CSRNS_Mgeneric },           // hpmcounter3
+    { 0xb04, 0, 0, CSRNS_Mgeneric },
+    { 0xb05, 0, 0, CSRNS_Mgeneric },
+    { 0xb06, 0, 0, CSRNS_Mgeneric },
+    { 0xb07, 0, 0, CSRNS_Mgeneric },
+    { 0xb08, 0, 0, CSRNS_Mgeneric },
+    { 0xb09, 0, 0, CSRNS_Mgeneric },
+    { 0xb0a, 0, 0, CSRNS_Mgeneric },
+    { 0xb0b, 0, 0, CSRNS_Mgeneric },
+    { 0xb0c, 0, 0, CSRNS_Mgeneric },
+    { 0xb0d, 0, 0, CSRNS_Mgeneric },
+    { 0xb0e, 0, 0, CSRNS_Mgeneric },
+    { 0xb0f, 0, 0, CSRNS_Mgeneric },
+    { 0xb10, 0, 0, CSRNS_Mgeneric },
+    { 0xb11, 0, 0, CSRNS_Mgeneric },
+    { 0xb12, 0, 0, CSRNS_Mgeneric },
+    { 0xb13, 0, 0, CSRNS_Mgeneric },
+    { 0xb14, 0, 0, CSRNS_Mgeneric },
+    { 0xb15, 0, 0, CSRNS_Mgeneric },
+    { 0xb16, 0, 0, CSRNS_Mgeneric },
+    { 0xb17, 0, 0, CSRNS_Mgeneric },
+    { 0xb18, 0, 0, CSRNS_Mgeneric },
+    { 0xb19, 0, 0, CSRNS_Mgeneric },
+    { 0xb1a, 0, 0, CSRNS_Mgeneric },
+    { 0xb1b, 0, 0, CSRNS_Mgeneric },
+    { 0xb1c, 0, 0, CSRNS_Mgeneric },
+    { 0xb1d, 0, 0, CSRNS_Mgeneric },
+    { 0xb1e, 0, 0, CSRNS_Mgeneric },
+    { 0xb1f, 0, 0, CSRNS_Mgeneric },           // hpmcounter31
+    { 0xb80, &RV->CYCLEH, 0, CSRNS_Mgeneric }, // mcycleh,
+    { 0xb82, &RV->CYCLEH, 0, CSRNS_Mgeneric }, // minstreth
+    { 0xb83, 0, 0, CSRNS_Mgeneric },           // hpmcounter3
+    { 0xb84, 0, 0, CSRNS_Mgeneric },
+    { 0xb85, 0, 0, CSRNS_Mgeneric },
+    { 0xb86, 0, 0, CSRNS_Mgeneric },
+    { 0xb87, 0, 0, CSRNS_Mgeneric },
+    { 0xb88, 0, 0, CSRNS_Mgeneric },
+    { 0xb89, 0, 0, CSRNS_Mgeneric },
+    { 0xb8a, 0, 0, CSRNS_Mgeneric },
+    { 0xb8b, 0, 0, CSRNS_Mgeneric },
+    { 0xb8c, 0, 0, CSRNS_Mgeneric },
+    { 0xb8d, 0, 0, CSRNS_Mgeneric },
+    { 0xb8e, 0, 0, CSRNS_Mgeneric },
+    { 0xb8f, 0, 0, CSRNS_Mgeneric },
+    { 0xb90, 0, 0, CSRNS_Mgeneric },
+    { 0xb91, 0, 0, CSRNS_Mgeneric },
+    { 0xb92, 0, 0, CSRNS_Mgeneric },
+    { 0xb93, 0, 0, CSRNS_Mgeneric },
+    { 0xb94, 0, 0, CSRNS_Mgeneric },
+    { 0xb95, 0, 0, CSRNS_Mgeneric },
+    { 0xb96, 0, 0, CSRNS_Mgeneric },
+    { 0xb97, 0, 0, CSRNS_Mgeneric },
+    { 0xb98, 0, 0, CSRNS_Mgeneric },
+    { 0xb99, 0, 0, CSRNS_Mgeneric },
+    { 0xb9a, 0, 0, CSRNS_Mgeneric },
+    { 0xb9b, 0, 0, CSRNS_Mgeneric },
+    { 0xb9c, 0, 0, CSRNS_Mgeneric },
+    { 0xb9d, 0, 0, CSRNS_Mgeneric },
+    { 0xb9e, 0, 0, CSRNS_Mgeneric },
+    { 0xb9f, 0, 0, CSRNS_Mgeneric }, // hpmcounterh31
+
+    { 0xc00, &RV->CYCLEL, 0, CSRNS_Ucounters },  // cycle
+    { 0xc01, &systmr->clo, 0, CSRNS_Ucounters }, // time
+    { 0xc02, &RV->CYCLEL, 0, CSRNS_Ucounters },  // instret
+    { 0xc80, &RV->CYCLEH, 0, CSRNS_Ucounters },  // cycleh
+    { 0xc81, &systmr->chi, 0, CSRNS_Ucounters }, // timeh
+    { 0xc82, &RV->CYCLEH, 0, CSRNS_Ucounters },  // instreth
+
+    { 0xf11, 0, 0, CSRNS_Mgeneric_ro },            // mvendorid
+    { 0xf12, 0, 0, CSRNS_Mgeneric_ro },            // marchid
+    { 0xf13, 0, 0, CSRNS_Mgeneric_ro },            // mimpid
+    { 0xf14, &CSR_MHARTID, 0, CSRNS_Mgeneric_ro }, // mhartid
+    { 0xf15, 0, 0, CSRNS_Mgeneric_ro },            // mconfigptr
+  };
+
+  struct csr_info *tmp;
+  tmp = MonomorphizeOn(
+    0, arena_alloc(&ARENA, _Countof(CSRS) * sizeof(struct csr_info), alignof(struct csr_info)));
+  RV->CSR_SRC_MAP[0] = bus(ZERO);
+  RV->CSR_DST_MAP[0] = bus(&CSR_SINK);
+  int m = 1, n = 1;
+  for (int i = 0; i < _Countof(CSRS); i++) {
+    tmp[i].number = CSRS[i].number;
+    tmp[i].ctrl = CSRS[i].ctrl;
+    {
+      busad $src = bus(CSRS[i].read_ptr);
+      bool add_src = true;
+      for (int k = 0; k < m; k++) {
+        if (bus_eq(RV->CSR_SRC_MAP[k], $src))
+          tmp[i].read_idx = k * 4, add_src = false;
+      }
+      assert(!add_src || m < _Countof(RV->CSR_SRC_MAP));
+      if (add_src)
+        RV->CSR_SRC_MAP[m] = $src, tmp[i].read_idx = m * 4, m = m + 1;
+    }
+    {
+      busad $dst = bus(CSRS[i].write_ptr);
+      bool add_dst = true;
+      for (int k = 0; k < n; k++)
+        if (bus_eq(RV->CSR_DST_MAP[k], $dst))
+          tmp[i].write_idx = k * 4, add_dst = false;
+      assert(!add_dst || n < _Countof(RV->CSR_DST_MAP));
+      if (add_dst)
+        RV->CSR_DST_MAP[n] = $dst, tmp[i].write_idx = n * 4, n = n + 1;
+    }
+  }
+  CSRBlock block = { tmp, _Countof(CSRS) };
+  return block;
 }
 
-static volatile uint8_t
-csr_next_sel(uint32_t csr)
+static uint8_t
+csr_read_idx(CSRBlock block, uint32_t csr)
 {
-  // switch (csr) {
-  //   case 0x300: return 4; // MSTATUS
-  //   case 0x304: return 8; // MIE
-  //   case 0x305: return 16; // MTVEC
-  //   case 0x306: return 24; // MCOUNTEREN
-  //   case 0x344: return 12; // MIP
-  //   case 0xc00: case 0xc01:
-  //   case 0xc02: case 0xc80:
-  //   case 0xc81: case 0xc82:
-  //     return 20; // U-mode counter aliases
-  //   default: return 0;
-  // }
-  for (int i = 0; i < _Countof(CSRS); i++)
-    if (CSRS[i].number == csr)
-      return CSRS[i].nextsel;
-  return 28;
+  for (int i = 0; i < block.count; i++)
+    if (block.csrs[i].number == csr)
+      return block.csrs[i].read_idx;
+  return 0;
 }
 
-static volatile uint32_t *
-csr_write_ptr(uint32_t csr)
+static uint8_t
+csr_next_idx(CSRBlock block, uint32_t csr)
 {
-  // switch (csr) {
-  //   case 0x300: return &RV->MSTATUS;
-  //   case 0x304: return &RV->MIE;
-  //   case 0x305: return &RV->MTVEC;
-  //   case 0x306: return &RV->MCOUNTEREN;
-  //   case 0x340: return &RV->MSCRATCH;
-  //   case 0x341: return &RV->MEPC;
-  //   case 0x342: return &RV->MCAUSE;
-  //   case 0x343: return &RV->MTVAL;
-  //   // case 0x344: return &RV->MIP;
-  //   default: return &CSR_SINK;
-  // }
-  for (int i = 0; i < _Countof(CSRS); i++)
-    if (CSRS[i].number == csr)
-      return CSRS[i].write_ptr ? CSRS[i].write_ptr : &CSR_SINK;
-  return &CSR_SINK;
+  for (int i = 0; i < block.count; i++)
+    if (block.csrs[i].number == csr)
+      return block.csrs[i].ctrl;
+  return CSRNS_Illegal;
+}
+
+static uint8_t
+csr_write_idx(CSRBlock block, uint32_t csr)
+{
+  for (int i = 0; i < block.count; i++)
+    if (block.csrs[i].number == csr)
+      return block.csrs[i].write_idx;
+  return 0;
 }
 
 INITIALIZER(rv_regmaps)
@@ -296,14 +300,19 @@ INITIALIZER(rv_decode)
     HYPER[k << 8 | HYPERV_OP_IMM12_SEXTW | 3] = (bits & 0x8000) ? 0xff : 0x00;
   }
 
+  RVState tmpstate;
+  CSRBlock block = csr_block_new(&tmpstate);
+
   for (size_t k = 0; k < (1 << 16); k++) {
     uint32_t csr = k >> 4;
-    uint32_t src = bus(csr_read_ptr(csr))._0;
-    uint32_t dst = bus(csr_write_ptr(csr))._0;
-    __builtin_memcpy((void *)&HYPER[(k << 8) + HYPERV_OP_C_CSR_SRC], &src, 4);
-    __builtin_memcpy((void *)&HYPER[(k << 8) + HYPERV_OP_C_CSR_DST], &dst, 4);
+    // uint32_t src = bus(csr_read_idx(csr))._0;
+    // uint32_t dst = bus(csr_write_idx(csr))._0;
+    // __builtin_memcpy((void *)&HYPER[(k << 8) + HYPERV_OP_C_CSR_SRC], &src, 4);
+    // __builtin_memcpy((void *)&HYPER[(k << 8) + HYPERV_OP_C_CSR_DST], &dst, 4);
     __builtin_memcpy((void *)&HYPER[(k << 8) + HYPERV_OP_C_CSR32], &csr, 4);
-    HYPER[(k << 8) | HYPERV_OP_C_CSR_NXTSEL] = csr_next_sel(csr);
+    HYPER[(k << 8) | HYPERV_OP_C_CSR_NXTSEL] = csr_next_idx(block, csr);
+    HYPER[(k << 8) | HYPERV_OP_C_CSR_SRC_IDX] = csr_read_idx(block, csr);
+    HYPER[(k << 8) | HYPERV_OP_C_CSR_DST_IDX] = csr_write_idx(block, csr);
   }
 
   for (size_t i = 0; i < 256; i++)
@@ -384,29 +393,12 @@ INITIALIZER(bcc_parts)
   }
 }
 
-// static inline void
 #define set_w(table, word_index, label) table[word_index] = label._0
 
-volatile uint32_t mark = 0;
-// #define MARK_(C, K)                        \
-//   do {                                     \
-//     static volatile uint32_t C = K;        \
-//     ctx_emit(ctx, bus(&mark), bus(&C), 4); \
-//   } while (0)
-// #define MARK(K) MARK_(CONCAT(_MARK_, __COUNTER__), K)
-
-struct
-{
-  alignas(256) uint32_t RS[2];
-  uint8_t funct7cls;
-  uint32_t out;
-  uint32_t inst;
-} volatile RV_Decoder;
-
-#define MARK(_mark)                         \
-  do {                                      \
-    static volatile uint32_t _MARK = _mark; \
-    Emit(ctx, bus(&mark), bus(&_MARK), 4);  \
+#define MARK(_mark)                            \
+  do {                                         \
+    static volatile uint32_t _MARK = _mark;    \
+    Emit(ctx, bus(&RV->MARK), bus(&_MARK), 4); \
   } while (0)
 
 uint32_t K_EMU_STATE_RUNNING = 0;
@@ -438,7 +430,7 @@ Const8(uint8_t x)
 }
 
 static void
-RVTrapEntry(emit_ctx *ctx)
+RVTrapEntry(RVState *RV, emit_ctx *ctx)
 {
   // TODO: Is this actually the correct behavior? (MIE=0)
 
@@ -464,9 +456,22 @@ RVTrapEntry(emit_ctx *ctx)
 }
 
 void
-riscv_build_emulator(emit_ctx *ctx)
+riscv_build_emulator(volatile RVState *RV, emit_ctx *ctx)
 {
-  volatile uint32_t *rs1 = &RV_Decoder.RS[0], *rs2 = &RV_Decoder.RS[1];
+  struct rv_decoder
+  {
+    alignas(256) uint32_t RS[2];
+    uint8_t funct7cls;
+    uint32_t out;
+    uint32_t inst;
+  };
+
+  (void)csr_block_new(RV);
+  uintptr_t INSTANCE_ID = (uintptr_t)RV;
+  volatile struct rv_decoder *RV_Decoder = MonomorphizeOn(
+    INSTANCE_ID, arena_alloc(&ARENA, sizeof(struct rv_decoder), alignof(struct rv_decoder)));
+
+  volatile uint32_t *rs1 = &RV_Decoder->RS[0], *rs2 = &RV_Decoder->RS[1];
 
   busad $all_ret_pcnext, $all_ret_direct, $int_gate;
   busad $illegal;
@@ -485,7 +490,7 @@ riscv_build_emulator(emit_ctx *ctx)
   {
     $emu_ifetch = Label(ctx);
     Emit(ctx, bus_rel_fld($emu_ifetch, +1, FLD_SRC, 0), bus(&RV->PC), 4);
-    Emit(ctx, bus(&RV_Decoder.inst), bus_null(), 4);
+    Emit(ctx, bus(&RV_Decoder->inst), bus_null(), 4);
   }
 
   // --- First stage decoder
@@ -502,7 +507,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
   {
     busad $0 = Label(ctx);
-    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus(&RV_Decoder.inst), 1);
+    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus(&RV_Decoder->inst), 1);
     Emit(ctx, bus_rel_fld($0, +2, FLD_NXT, 0), bus_(SUPER, superv_op7_dispatch_off), 4);
     MARK(MARK_FST + 1);
   }
@@ -653,7 +658,7 @@ riscv_build_emulator(emit_ctx *ctx)
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_MEI), 4);
       Emit(ctx, bus(&RV->MTVAL), bus(ZERO), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
-      RVTrapEntry(ctx);
+      RVTrapEntry(RV, ctx);
       Branch(ctx, $emu_ifetch);
     }
 
@@ -695,7 +700,7 @@ riscv_build_emulator(emit_ctx *ctx)
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_MTI), 4);
       Emit(ctx, bus(&RV->MTVAL), bus(ZERO), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
-      RVTrapEntry(ctx);
+      RVTrapEntry(RV, ctx);
       Branch(ctx, $emu_ifetch);
     }
 
@@ -708,17 +713,17 @@ riscv_build_emulator(emit_ctx *ctx)
 
     Emit(ctx, bus(&RV->MEPC), bus(&RV->PC), 4);
     Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_ILLEGAL), 4);
-    Emit(ctx, bus(&RV->MTVAL), bus(&RV_Decoder.inst), 4);
+    Emit(ctx, bus(&RV->MTVAL), bus(&RV_Decoder->inst), 4);
     Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
 
-    RVTrapEntry(ctx);
+    RVTrapEntry(RV, ctx);
 
     Branch(ctx, $emu_ifetch);
   }
 
   // --- INSN: LUI : Opcode 01101 11
   {
-    volatile uint32_t *out = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *out = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
     __builtin_memset((void *)out, 0, sizeof *out);
 
     // 2. Writeback
@@ -732,19 +737,19 @@ riscv_build_emulator(emit_ctx *ctx)
     $alu_lui = Label(ctx);
 
     busad $0 = Label(ctx);
-    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 0), 2);
+    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 0), 2);
     Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
     Emit(ctx, bus_rel_fld($lui_wb, +0, FLD_DST, 0), bus_(SUPER, SUPERV_RegisterMapWrite), 1);
 
-    Emit(ctx, bus_(out, 2), bus_(&RV_Decoder.inst, 2), 2);
-    And(ctx, 1, bus_(out, 1), bus_(&RV_Decoder.inst, 1), Const8(0xf0));
+    Emit(ctx, bus_(out, 2), bus_(&RV_Decoder->inst, 2), 2);
+    And(ctx, 1, bus_(out, 1), bus_(&RV_Decoder->inst, 1), Const8(0xf0));
 
     Branch(ctx, $lui_wb);
   }
 
   // --- INSN: AUIPC : Opcode 00101 11
   {
-    volatile uint32_t *out = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *out = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
     __builtin_memset((void *)out, 0, sizeof *out);
 
     // 2. Writeback
@@ -758,14 +763,14 @@ riscv_build_emulator(emit_ctx *ctx)
     $alu_auipc = Label(ctx);
 
     busad $0 = Label(ctx);
-    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 0), 2);
+    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 0), 2);
     Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
     Emit(ctx, bus_rel_fld($auipc_wb, +0, FLD_DST, 0), bus_(SUPER, SUPERV_RegisterMapWrite), 1);
 
     // out = (INST & 0xff_ff_f0_00) + PC
     // TODO: optimize
-    Emit(ctx, bus_(out, 2), bus_(&RV_Decoder.inst, 2), 2);
-    And(ctx, 1, bus_(out, 1), bus_(&RV_Decoder.inst, 1), Const8(0xf0));
+    Emit(ctx, bus_(out, 2), bus_(&RV_Decoder->inst, 2), 2);
+    And(ctx, 1, bus_(out, 1), bus_(&RV_Decoder->inst, 1), Const8(0xf0));
     Emit(ctx, bus_(out, 0), bus(ZERO), 1);
     Add(ctx, 4, bus(out), bus(out), bus(&RV->PC));
     Branch(ctx, $auipc_wb);
@@ -773,7 +778,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
   // --- INSN: JAL : Opcode 11011 11
   {
-    volatile uint32_t *out = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *out = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
     __builtin_memset((void *)out, 0, sizeof *out);
 
     busad $jal_wb = Label(ctx);
@@ -798,7 +803,7 @@ riscv_build_emulator(emit_ctx *ctx)
     $alu_jal = Label(ctx);
 
     busad $0 = Label(ctx);
-    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 0), 2);
+    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 0), 2);
     Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
     Emit(ctx, bus_rel_fld($jal_wb, +0, FLD_DST, 0), bus_(SUPER, SUPERV_RegisterMapWrite), 1);
 
@@ -808,18 +813,18 @@ riscv_build_emulator(emit_ctx *ctx)
     // 20 | 10:1 | 11 | 19:12
     // 20 gets replicated all the way down to 19, 11 gets moved down, and 10:1 get moved down
     // Write out HYPER | ((0xff_ff_f0_00 & jal) >> 12) << 4
-    Emit(ctx, bus_rel_fld($jal_wb, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+    Emit(ctx, bus_rel_fld($jal_wb, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);
     busad $3 = Label(ctx);
-    Emit(ctx, bus_rel_fld($3, +1, FLD_SRC, 2), bus_(&RV_Decoder.inst, 1), 1);
+    Emit(ctx, bus_rel_fld($3, +1, FLD_SRC, 2), bus_(&RV_Decoder->inst, 1), 1);
     Emit(ctx, bus_rel_fld($jal_wb, +1, FLD_SRC, 0), bus_(HYPER, 0xf0 << 8 | HYPER_AND), 1);
-    // And(ctx, 1, bus_rel_fld($jal_wb, +1, FLD_SRC, 0), bus_(&RV_Decoder.inst, 0), Const8(0xf0));
+    // And(ctx, 1, bus_rel_fld($jal_wb, +1, FLD_SRC, 0), bus_(&RV_Decoder->inst, 0), Const8(0xf0));
     Branch(ctx, $jal_wb);
   }
 
   // --- INSN: JALR : Opcode 11001 11
   {
-    volatile uint32_t *out = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4)),
-                      *tmp = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *out = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4)),
+                      *tmp = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
     __builtin_memset((void *)out, 0, sizeof *out);
     __builtin_memset((void *)tmp, 0, sizeof *tmp);
 
@@ -833,7 +838,7 @@ riscv_build_emulator(emit_ctx *ctx)
     $alu_jalr = Label(ctx);
 
     busad $0 = Label(ctx);
-    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 0), 2);
+    Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 0), 2);
     Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
     Emit(ctx, bus_rel_fld($jalr_wb, +0, FLD_DST, 0), bus_(SUPER, SUPERV_RegisterMapWrite), 1);
 
@@ -842,7 +847,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
     // Load rs1 (set_w by preceding decoder)
     busad $1 = Label(ctx);
-    Emit(ctx, bus_rel_fld($1, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+    Emit(ctx, bus_rel_fld($1, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 1), 2);
     Emit(ctx, bus_rel_fld($1, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
     Emit(ctx, bus(rs1), bus(RV->REGS), 4);
 
@@ -851,7 +856,7 @@ riscv_build_emulator(emit_ctx *ctx)
     // tgt[0] <- tgt[0] & 0xfe
     // pc <- tgt
     busad $3 = Label(ctx);
-    Emit(ctx, bus_rel_fld($3, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+    Emit(ctx, bus_rel_fld($3, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);
     Emit(ctx, bus(tmp), bus_(HYPER, HYPERV_OP_IMM12_SEXTW), 4);
     Add(ctx, 4, bus(&RV->PC), bus(tmp), bus(rs1));
     busad $4 = Label(ctx);
@@ -880,13 +885,13 @@ riscv_build_emulator(emit_ctx *ctx)
     // rs2, rs1, funct3, "rd" (not actually rd but same slot)
     // basic idea is read xxx | 12 | x | 10:5 | xxxxx from top byte by table, 4:1|11 using the RD
     // table, then map to xxxx | 11 | xxxxxx | 4 : 1 | x by table, and OR the two together
-    volatile uint32_t *bhi = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4)),
-                      *blo = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *bhi = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4)),
+                      *blo = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
     busad $b_12__10_5 = Label(ctx);
-    Emit(ctx, bus_rel_fld($b_12__10_5, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 3), 1);
+    Emit(ctx, bus_rel_fld($b_12__10_5, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 3), 1);
     Emit(ctx, bus(bhi), bus_(SUPER, SUPERV_BccRead_12__10_5), 4);
     busad $b_11__4_1 = Label(ctx);
-    Emit(ctx, bus_rel_fld($b_11__4_1, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 0), 2);
+    Emit(ctx, bus_rel_fld($b_11__4_1, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 0), 2);
     Emit(ctx, bus_rel_fld($b_11__4_1, +2, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
     Emit(ctx, bus(blo), bus_(SUPER, SUPERV_BccRead_11__4_1), 2);
 
@@ -940,20 +945,20 @@ riscv_build_emulator(emit_ctx *ctx)
 
     $alu_bcc = Label(ctx);
     EmitStrided(
-      ctx, bus_rel_fld($alu_bcc, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 0), 3, 2, +62, -1);
+      ctx, bus_rel_fld($alu_bcc, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 0), 3, 2, +62, -1);
 
     busad $0 = Label(ctx);
-    // Emit(ctx, bus_rel_fld($0,+1,FLD_SRC,1), bus_(&RV_Decoder.inst,0), 2);
+    // Emit(ctx, bus_rel_fld($0,+1,FLD_SRC,1), bus_(&RV_Decoder->inst,0), 2);
     Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_A_FUNCT3_X4), 1);
     Emit(ctx, bus_rel_fld($0, +5, FLD_NXT, 0), bus(dispatch_bcc), 4);
 
     busad $1 = Label(ctx);
-    // Emit(ctx, bus_rel_fld($1,+1,FLD_SRC,1), bus_(&RV_Decoder.inst,1), 2);
+    // Emit(ctx, bus_rel_fld($1,+1,FLD_SRC,1), bus_(&RV_Decoder->inst,1), 2);
     Emit(ctx, bus_rel_fld($1, +1, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
     Emit(ctx, bus(rs1), bus(RV->REGS), 4);
 
     busad $2 = Label(ctx);
-    // Emit(ctx, bus_rel_fld($2,+1,FLD_SRC,1), bus_(&RV_Decoder.inst,2), 2);
+    // Emit(ctx, bus_rel_fld($2,+1,FLD_SRC,1), bus_(&RV_Decoder->inst,2), 2);
     Emit(ctx, bus_rel_fld($2, +1, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_C_RS2_X4), 1);
     assert(At(ctx, bus_rel_cb($0, +5)));
     Emit(ctx, bus(rs2), bus(RV->REGS), 4);
@@ -978,7 +983,7 @@ riscv_build_emulator(emit_ctx *ctx)
   {
     volatile uint32_t *dispatch_reg_ar = arena_alloc(&ARENA, 256, 256),
                       *dispatch_imm_ar = arena_alloc(&ARENA, 256, 256),
-                      *out = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+                      *out = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
     for (int i = 0; i < 64; i++) {
       set_w(dispatch_reg_ar, i, $illegal);
       set_w(dispatch_imm_ar, i, $illegal);
@@ -1005,13 +1010,13 @@ riscv_build_emulator(emit_ctx *ctx)
     And(ctx, 4, bus(out), bus(rs1), bus(rs2));
     Branch(ctx, $arith_wb);
     busad $sll = Label(ctx);
-    Sll(ctx, 4, bus(out), bus(rs1), bus(rs2));
+    Sll(ctx, 4, bus(out), bus(rs1), bus(rs2), INSTANCE_ID);
     Branch(ctx, $arith_wb);
     busad $srl = Label(ctx);
-    Srl(ctx, 4, bus(out), bus(rs1), bus(rs2));
+    Srl(ctx, 4, bus(out), bus(rs1), bus(rs2), INSTANCE_ID);
     Branch(ctx, $arith_wb);
     busad $sra = Label(ctx);
-    Sra(ctx, 4, bus(out), bus(rs1), bus(rs2));
+    Sra(ctx, 4, bus(out), bus(rs1), bus(rs2), INSTANCE_ID);
     Branch(ctx, $arith_wb);
     busad $slt = Label(ctx);
     Lts(ctx, 4, bus(out), bus(rs1), bus(rs2), 0);
@@ -1023,15 +1028,15 @@ riscv_build_emulator(emit_ctx *ctx)
     Branch(ctx, $arith_wb);
 
     busad $mul = Label(ctx);
-    UMul(ctx, 4, bus(out), bus(rs1), bus(rs2));
+    UMul(ctx, 4, bus(out), bus(rs1), bus(rs2), INSTANCE_ID);
     Branch(ctx, $arith_wb);
 
-    volatile uint64_t *mul_wide = MonomorphizeOn(0, arena_alloc(&ARENA, 8, 8));
+    volatile uint64_t *mul_wide = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 8, 8));
 
     busad $mulh = Label(ctx);
     {
       // Note: unsigned widening multiply needs correction terms -(a<0?b:0) -(b<0?a:0)
-      UMulW(ctx, 4, bus(mul_wide), bus(rs1), bus(rs2));
+      UMulW(ctx, 4, bus(mul_wide), bus(rs1), bus(rs2), INSTANCE_ID);
       volatile uint32_t *sign_switch = arena_alloc(&ARENA, 16, 256);
       busad $mulh_adj = Label(ctx);
       Emit(ctx, bus_rel_fld($mulh_adj, +1, FLD_SRC, 1), bus_(rs1, 3), 1);
@@ -1058,7 +1063,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
     busad $mulhsu = Label(ctx);
     {
-      UMulW(ctx, 4, bus(mul_wide), bus(rs1), bus(rs2));
+      UMulW(ctx, 4, bus(mul_wide), bus(rs1), bus(rs2), INSTANCE_ID);
       volatile uint32_t *sign_switch = arena_alloc(&ARENA, 8, 256);
       busad $mulhsu_adj = Label(ctx);
       Emit(ctx, bus_rel_fld($mulhsu_adj, +1, FLD_SRC, 1), bus_(rs1, 3), 1);
@@ -1074,23 +1079,23 @@ riscv_build_emulator(emit_ctx *ctx)
     }
 
     busad $mulhu = Label(ctx);
-    UMulW(ctx, 4, bus(mul_wide), bus(rs1), bus(rs2));
+    UMulW(ctx, 4, bus(mul_wide), bus(rs1), bus(rs2), INSTANCE_ID);
     Emit(ctx, bus(out), bus_(mul_wide, 4), 4);
     Branch(ctx, $arith_wb);
 
-    volatile uint32_t *div_scratch = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *div_scratch = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
 
     busad $div = Label(ctx);
-    SDiv32(ctx, bus(out), bus(div_scratch), bus(rs1), bus(rs2));
+    SDiv32(ctx, bus(out), bus(div_scratch), bus(rs1), bus(rs2), INSTANCE_ID);
     Branch(ctx, $arith_wb);
     busad $rem = Label(ctx);
-    SDiv32(ctx, bus(div_scratch), bus(out), bus(rs1), bus(rs2));
+    SDiv32(ctx, bus(div_scratch), bus(out), bus(rs1), bus(rs2), INSTANCE_ID);
     Branch(ctx, $arith_wb);
     busad $divu = Label(ctx);
-    UDiv32(ctx, bus(out), bus(div_scratch), bus(rs1), bus(rs2));
+    UDiv32(ctx, bus(out), bus(div_scratch), bus(rs1), bus(rs2), INSTANCE_ID);
     Branch(ctx, $arith_wb);
     busad $remu = Label(ctx);
-    UDiv32(ctx, bus(div_scratch), bus(out), bus(rs1), bus(rs2));
+    UDiv32(ctx, bus(div_scratch), bus(out), bus(rs1), bus(rs2), INSTANCE_ID);
     Branch(ctx, $arith_wb);
 
     // ----- Register arithmetic dispatcher
@@ -1139,7 +1144,7 @@ riscv_build_emulator(emit_ctx *ctx)
       EmitStridedWith(ctx,
                       TI_DST_INC | TI_2DMODE,
                       bus_rel_fld($0, +1, FLD_SRC, 1),
-                      bus_(&RV_Decoder.inst, 0),
+                      bus_(&RV_Decoder->inst, 0),
                       2,
                       2,
                       30,
@@ -1149,18 +1154,18 @@ riscv_build_emulator(emit_ctx *ctx)
 
       // Get <rs1>.x4
       busad $1 = Label(ctx);
-      Emit(ctx, bus_rel_fld($1, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+      Emit(ctx, bus_rel_fld($1, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 1), 2);
       cblk *_rs1_loader = Emit(ctx, bus_null(), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
 
       // Get <rs2>.x4, <funct7>, and jump through dispatch_reg_ar
       busad $2 = Label(ctx);
-      Emit(ctx, bus_rel_fld($2, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+      Emit(ctx, bus_rel_fld($2, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);
       Emit(ctx, bus_rel_fld($2, +2, FLD_SRC, 2), bus_(HYPER, HYPERV_OP_C_FUNCT7), 1);
       _funct3_loader->dst_addr = bus_rel_fld($2, +2, FLD_SRC, 1);
       Emit(ctx, bus_rel_fld($2, +3, FLD_SRC, 2), bus_(HYPER, HYPER_OR), 1);
       Emit(ctx, bus_rel_fld($2, +4, FLD_SRC, 0), bus_(HYPER, (2 << 8) | HYPER_SLL8B), 1);
       cblk *_dispatch_loader = Emit(ctx, bus_null(), bus(dispatch_reg_ar), 4);       // $2+4
-      Emit(ctx, bus_rel_fld($2, +6, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);      // $2+5
+      Emit(ctx, bus_rel_fld($2, +6, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);      // $2+5
       cblk *_rs2_loader = Emit(ctx, bus_null(), bus_(HYPER, HYPERV_OP_C_RS2_X4), 1); // $2+6
 
       busad $3 = Label(ctx);
@@ -1197,12 +1202,12 @@ riscv_build_emulator(emit_ctx *ctx)
     slli_jump[2] = $illegal._0;
 
     busad $srxi = Label(ctx);
-    Emit(ctx, bus_rel_fld($srxi, +1, FLD_SRC, 0), bus_(&RV_Decoder.inst, 3), 1);
+    Emit(ctx, bus_rel_fld($srxi, +1, FLD_SRC, 0), bus_(&RV_Decoder->inst, 3), 1);
     Emit(ctx, bus_rel_fld($srxi, +2, FLD_SRC, 0), bus(sxxi_jumpmap), 1);
     Emit(ctx, bus_rel_fld($srxi, +3, FLD_NXT, 0), bus(srxi_jump), 4);
     MARK(0);
     busad $slli = Label(ctx);
-    Emit(ctx, bus_rel_fld($slli, +1, FLD_SRC, 0), bus_(&RV_Decoder.inst, 3), 1);
+    Emit(ctx, bus_rel_fld($slli, +1, FLD_SRC, 0), bus_(&RV_Decoder->inst, 3), 1);
     Emit(ctx, bus_rel_fld($slli, +2, FLD_SRC, 0), bus(sxxi_jumpmap), 1);
     Emit(ctx, bus_rel_fld($slli, +3, FLD_NXT, 0), bus(slli_jump), 4);
     MARK(0);
@@ -1225,7 +1230,7 @@ riscv_build_emulator(emit_ctx *ctx)
       EmitStridedWith(ctx,
                       TI_DST_INC | TI_2DMODE,
                       bus_rel_fld($0, +1, FLD_SRC, 1),
-                      bus_(&RV_Decoder.inst, 0),
+                      bus_(&RV_Decoder->inst, 0),
                       2,
                       2,
                       30,
@@ -1237,13 +1242,13 @@ riscv_build_emulator(emit_ctx *ctx)
 
       // Get <rs1>.x4
       busad $1 = Label(ctx);
-      Emit(ctx, bus_rel_fld($1, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+      Emit(ctx, bus_rel_fld($1, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 1), 2);
       Emit(ctx, bus_rel_fld($1, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
       Emit(ctx, bus(rs1), bus(RV->REGS), 4);
 
       // Get <rs2>.x4, <funct7>, and jump through dispatch_reg_ar
       busad $2 = Label(ctx);
-      Emit(ctx, bus_rel_fld($2, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+      Emit(ctx, bus_rel_fld($2, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);
       _dispatch_loader->dst_addr = bus_rel_fld($2, +1, FLD_NXT, 0);
       Emit(ctx, bus(rs2), bus_(HYPER, HYPERV_OP_IMM12_SEXTW), 4);
     }
@@ -1266,9 +1271,9 @@ riscv_build_emulator(emit_ctx *ctx)
   // --- INSNGROUP: Atomics : Opcode 01011 11
   // funct3/funct5 decode (funct3=2 in all cases)
   {
-    volatile uint32_t *out = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4)),
+    volatile uint32_t *out = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4)),
                       *dispatch_amo = arena_alloc(&ARENA, 256, 256),
-                      *tmp = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+                      *tmp = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
 
     busad $amo_wb = Label(ctx);
     Emit(ctx, bus(RV->REGS), bus(out), 4);
@@ -1377,7 +1382,7 @@ riscv_build_emulator(emit_ctx *ctx)
     }
 
     busad $amominmaxw_ld = Label(ctx);
-    Emit(ctx, bus_null(), bus(RV_Decoder.RS), 4);
+    Emit(ctx, bus_null(), bus(RV_Decoder->RS), 4);
     Branch(ctx, $amo_wb);
 
     {
@@ -1448,19 +1453,19 @@ riscv_build_emulator(emit_ctx *ctx)
     $alu_atomic = Label(ctx);
 
     busad $A = Label(ctx);
-    Emit(ctx, bus_rel_fld($A, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 0), 2);
+    Emit(ctx, bus_rel_fld($A, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 0), 2);
     Emit(ctx, bus_rel_fld($A, +2, FLD_SRC, 1), bus_(HYPER, HYPERV_OP_A_RD), 1);
     Emit(ctx, bus_rel_fld($amo_wb, +0, FLD_DST, 0), bus_(SUPER, SUPERV_RegisterMapWrite), 1);
     busad $B = Label(ctx);
-    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 1), 2);
     Emit(ctx, bus_rel_fld($B, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
     Emit(ctx, bus(rs1), bus(RV->REGS), 4);
     busad $C = Label(ctx);
-    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);
     Emit(ctx, bus_rel_fld($C, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_C_RS2_X4), 1);
     Emit(ctx, bus(rs2), bus(RV->REGS), 4);
     busad $dispatch_load = Label(ctx);
-    Emit(ctx, bus_rel_fld($dispatch_load, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 3), 1);
+    Emit(ctx, bus_rel_fld($dispatch_load, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 3), 1);
     Emit(ctx, bus_rel_fld($dispatch_load, +2, FLD_SRC, 0), bus_(SUPER, SUPERV_Amo_Funct5x4), 1);
     Emit(ctx, bus_rel_fld($dispatch_load, +3, FLD_NXT, 0), bus(dispatch_amo), 4);
     MARK(MARK_ATOMIC + 11);
@@ -1487,7 +1492,7 @@ riscv_build_emulator(emit_ctx *ctx)
   //
   // l<size><ext> <rd>, <simm12>(<rs1>)
   {
-    volatile uint32_t *out = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *out = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
 
     busad $lw_wb = Label(ctx);
     Emit(ctx, bus(RV->REGS), bus_null(), 4);
@@ -1551,7 +1556,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
     {
       // Address being loaded from. Used for a lot of things.
-      volatile uint32_t *lw_addr = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+      volatile uint32_t *lw_addr = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
 
       // This will generate a load access fault if bad MMIO occurs
       busad $load_access_fault = Label(ctx);
@@ -1559,7 +1564,7 @@ riscv_build_emulator(emit_ctx *ctx)
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_LOAD_ACCESS), 4);
       Emit(ctx, bus(&RV->MTVAL), bus(lw_addr), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
-      RVTrapEntry(ctx);
+      RVTrapEntry(RV, ctx);
       Branch(ctx, $emu_ifetch);
 
       busad $load_align_fault = Label(ctx);
@@ -1567,7 +1572,7 @@ riscv_build_emulator(emit_ctx *ctx)
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_LOAD_ADDRESS_MISALIGNED), 4);
       Emit(ctx, bus(&RV->MTVAL), bus(lw_addr), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
-      RVTrapEntry(ctx);
+      RVTrapEntry(RV, ctx);
       Branch(ctx, $emu_ifetch);
 
       // This is a radix trie to match on MMIO addresses.
@@ -1688,7 +1693,7 @@ riscv_build_emulator(emit_ctx *ctx)
       mmio_passthru_ad($threshold0, &RV->PLIC_THRESHOLD[0]);
 
       $claim0 = Label(ctx);
-      volatile uint32_t *claim_out = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+      volatile uint32_t *claim_out = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
       *claim_out = 0;
 
       // The CPU *makes* a claim by *reading* the PLIC_CLAIMxn register, which will clear the
@@ -1854,7 +1859,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
       $lw = Label(ctx);
       {
-        volatile uint8_t *dispatch_lw = MonomorphizeOn(0, arena_alloc(&ARENA, 256, 256));
+        volatile uint8_t *dispatch_lw = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 256, 256));
         volatile uint32_t *dispatch_lw_map = arena_alloc(&ARENA, 8, 256);
         memset((void *)dispatch_lw, 4, 256);
         dispatch_lw[0] = 0;
@@ -1885,7 +1890,7 @@ riscv_build_emulator(emit_ctx *ctx)
     EmitStridedWith(ctx,
                     TI_DST_INC | TI_2DMODE,
                     bus_rel_fld($A, +1, FLD_SRC, 1),
-                    bus_(&RV_Decoder.inst, 0),
+                    bus_(&RV_Decoder->inst, 0),
                     2,
                     2,
                     30,
@@ -1903,12 +1908,12 @@ riscv_build_emulator(emit_ctx *ctx)
                     0);
 
     busad $B = Label(ctx);
-    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 1), 2);
     Emit(ctx, bus_rel_fld($B, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
     Emit(ctx, bus(rs1), bus(RV->REGS), 4);
 
     busad $C = Label(ctx);
-    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);
     assert(At(ctx, bus_rel_cb($A, +9)));
     Emit(ctx, bus(rs2), bus_(HYPER, HYPERV_OP_IMM12_SEXTW), 4);
   }
@@ -1919,7 +1924,7 @@ riscv_build_emulator(emit_ctx *ctx)
   //
   // s<size> <rd>, <simm12>(<rs1>)
   {
-    volatile uint32_t *rin = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *rin = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
 
     busad $sb, $sh, $sw;
 
@@ -1943,7 +1948,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
     {
       // Address being stored to
-      volatile uint32_t *sw_addr = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+      volatile uint32_t *sw_addr = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
 
       busad $sw_store = Label(ctx);
       Emit(ctx, bus_null(), bus(rin), 4);
@@ -1955,7 +1960,7 @@ riscv_build_emulator(emit_ctx *ctx)
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_STORE_AMO_ACCESS), 4);
       Emit(ctx, bus(&RV->MTVAL), bus(sw_addr), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
-      RVTrapEntry(ctx);
+      RVTrapEntry(RV, ctx);
       Branch(ctx, $emu_ifetch);
 
       busad $store_align_fault = Label(ctx);
@@ -1963,7 +1968,7 @@ riscv_build_emulator(emit_ctx *ctx)
       Emit(ctx, bus(&RV->MCAUSE), Const32(MCAUSE_STORE_AMO_ADDRESS_MISALIGNED), 4);
       Emit(ctx, bus(&RV->MTVAL), bus(sw_addr), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
-      RVTrapEntry(ctx);
+      RVTrapEntry(RV, ctx);
       Branch(ctx, $emu_ifetch);
 
       static volatile alignas(256) uint8_t trie2_badtrie[256];
@@ -2216,7 +2221,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
       $sw = Label(ctx);
       {
-        volatile uint8_t *dispatch_sw = MonomorphizeOn(0, arena_alloc(&ARENA, 256, 256));
+        volatile uint8_t *dispatch_sw = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 256, 256));
         volatile uint32_t *dispatch_sw_map = arena_alloc(&ARENA, 8, 256);
 
         memset((void *)dispatch_sw, 4, 256);
@@ -2245,7 +2250,7 @@ riscv_build_emulator(emit_ctx *ctx)
     EmitStridedWith(ctx,
                     TI_DST_INC | TI_2DMODE,
                     bus_rel_fld($A, +1, FLD_SRC, 1),
-                    bus_(&RV_Decoder.inst, 0),
+                    bus_(&RV_Decoder->inst, 0),
                     2,
                     2,
                     30,
@@ -2257,18 +2262,18 @@ riscv_build_emulator(emit_ctx *ctx)
     // Emit(ctx, bus(rin), bus(RV->REGS), 4);
 
     busad $B = Label(ctx);
-    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);       // +4
+    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 1), 2);       // +4
     Emit(ctx, bus_rel_fld($B, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1); // +5
     Emit(ctx, bus(rs1), bus(RV->REGS), 4);                                          // +6
 
     busad $C = Label(ctx);
-    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);
     Emit(ctx, bus_rel_fld($C, +5, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_C_RS2_X4), 1); // +8
 
     EmitStridedWith(ctx,
                     TI_DST_INC | TI_2DMODE,
                     bus_rel_fld($C, +3, FLD_SRC, 1),
-                    bus_(&RV_Decoder.inst, 3),
+                    bus_(&RV_Decoder->inst, 3),
                     2,
                     1,
                     95,
@@ -2307,7 +2312,7 @@ riscv_build_emulator(emit_ctx *ctx)
       Emit(ctx, bus(&RV->MTVAL), bus(ZERO), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
 
-      RVTrapEntry(ctx);
+      RVTrapEntry(RV, ctx);
 
       Branch(ctx, $emu_ifetch);
     }
@@ -2325,7 +2330,7 @@ riscv_build_emulator(emit_ctx *ctx)
       Emit(ctx, bus(&RV->MTVAL), bus(ZERO), 4);
       Emit(ctx, bus(&RV->PC), bus(&RV->MTVEC), 4);
 
-      RVTrapEntry(ctx);
+      RVTrapEntry(RV, ctx);
 
       Branch(ctx, $emu_ifetch);
     }
@@ -2439,19 +2444,19 @@ riscv_build_emulator(emit_ctx *ctx)
     env0_dispatch_map[5] = $emuctl._0;
 
     busad $env0 = Label(ctx);
-    Emit(ctx, bus_rel_fld($env0, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+    Emit(ctx, bus_rel_fld($env0, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);
     Emit(ctx, bus_rel_fld($env0, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_C_ENV0), 1);
     Emit(ctx, bus_rel_fld($env0, +3, FLD_NXT, 0), bus(env0_dispatch_map), 4);
     MARK(MARK_ENV + 2);
 
     // funct3=1,2,3, 5,6,7 is CSR decode
 
-    volatile uint32_t *zimm = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4)),
-                      *csr_src = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4)),
-                      *csr_new = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4)),
-                        *csr_num = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4)),
-                      *csr_tmp = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4)),
-                      *csr_old = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *zimm = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4)),
+                      *csr_src = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4)),
+                      *csr_new = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4)),
+                      *csr_num = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4)),
+                      *csr_tmp = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4)),
+                      *csr_old = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
 
     *zimm = *csr_src = *csr_new = *csr_num = *csr_tmp = *csr_old = 0;
 
@@ -2577,7 +2582,8 @@ riscv_build_emulator(emit_ctx *ctx)
     {
       busad $0 = Label(ctx);
       Emit(ctx, bus_rel_fld($0, +1, FLD_SRC, 2), bus_(HYPER, HYPER_AND), 1); // 4 if read
-      Emit(ctx, bus_rel_fld($0, +2, FLD_SRC, 0), bus_(HYPER, 2<<8|HYPER_SLL8B), 1); // 16 if read
+      Emit(
+        ctx, bus_rel_fld($0, +2, FLD_SRC, 0), bus_(HYPER, 2 << 8 | HYPER_SLL8B), 1); // 16 if read
       Emit(ctx, bus_rel_fld($0, +3, FLD_NXT, 0), bus(csr_priv_check_dispatch), 4);
       MARK(MARK_ENV + 82);
 
@@ -2729,7 +2735,7 @@ riscv_build_emulator(emit_ctx *ctx)
     EmitStridedWith(ctx,
                     TI_DST_INC | TI_2DMODE,
                     bus_rel_fld($A, +1, FLD_SRC, 1),
-                    bus_(&RV_Decoder.inst, 0),
+                    bus_(&RV_Decoder->inst, 0),
                     2,
                     2,
                     30,
@@ -2741,12 +2747,12 @@ riscv_build_emulator(emit_ctx *ctx)
     // <rs1>, <zimm>
     // TODO: push these down so we don't decode ZIMM for CSRR? and RS1 for CSRR?I
     busad $B = Label(ctx);
-    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 1), 2);
     Emit(ctx, bus_rel_fld($B, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
     Emit(ctx, bus(rs1), bus(RV->REGS), 4);
 
     Emit(ctx, bus_(zimm, 1), bus(ZERO), 3);
-    Emit(ctx, bus_rel_fld($B, +5, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+    Emit(ctx, bus_rel_fld($B, +5, FLD_SRC, 1), bus_(&RV_Decoder->inst, 1), 2);
     Emit(ctx, bus_(zimm, 0), bus_(HYPER, HYPERV_OP_B_ZIMM), 1);
 
     // <csr> stuff. could be more efficient but this shouldn't be in super hot paths.
@@ -2754,14 +2760,14 @@ riscv_build_emulator(emit_ctx *ctx)
     EmitStridedWith(ctx,
                     TI_DST_INC | TI_2DMODE,
                     bus_rel_fld($C, +1, FLD_SRC, 1),
-                    bus_(&RV_Decoder.inst, 2),
+                    bus_(&RV_Decoder->inst, 2),
                     4,
                     2,
                     30,
                     0);
-    Emit(ctx, bus(csr_src), bus_(HYPER, HYPERV_OP_C_CSR_SRC), 4);
+    Emit(ctx, bus_rel_fld($C, +5, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_C_CSR_SRC_IDX), 1);
     Emit(ctx, bus(csr_num), bus_(HYPER, HYPERV_OP_C_CSR32), 4);
-    Emit(ctx, bus_rel_fld($csr_store, +1, FLD_DST, 0), bus_(HYPER, HYPERV_OP_C_CSR_DST), 4);
+    Emit(ctx, bus_rel_fld($C, +6, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_C_CSR_DST_IDX), 1);
     EmitStridedWith(ctx,
                     TI_DST_INC | TI_2DMODE,
                     bus_rel_fld($csr_wb, +0, FLD_SRC, 0),
@@ -2770,6 +2776,8 @@ riscv_build_emulator(emit_ctx *ctx)
                     1,
                     63,
                     0);
+    Emit(ctx, bus(csr_src), bus(RV->CSR_SRC_MAP), 4);                            // +5
+    Emit(ctx, bus_rel_fld($csr_store, +1, FLD_DST, 0), bus(RV->CSR_DST_MAP), 4); // +6
     Branch(ctx, $env_dispatch);
   }
 
@@ -2782,7 +2790,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
     busad $memcpy, $memset;
 
-    volatile uint32_t *bulk_dst = MonomorphizeOn(0, arena_alloc(&ARENA, 4, 4));
+    volatile uint32_t *bulk_dst = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 4, 4));
 
     $memcpy = Label(ctx);
     {
@@ -2796,7 +2804,7 @@ riscv_build_emulator(emit_ctx *ctx)
 
     $memset = Label(ctx);
     {
-      volatile uint8_t *memset_pattern = MonomorphizeOn(0, arena_alloc(&ARENA, 16, 16));
+      volatile uint8_t *memset_pattern = MonomorphizeOn(INSTANCE_ID, arena_alloc(&ARENA, 16, 16));
 
       busad $memset_patch = Label(ctx);
       EmitStridedWith(ctx, TI_DST_INC | TI_2DMODE, bus(memset_pattern), bus(rs1), 16, 1, 0, 0);
@@ -2823,7 +2831,7 @@ riscv_build_emulator(emit_ctx *ctx)
     EmitStridedWith(ctx,
                     TI_DST_INC | TI_2DMODE,
                     bus_rel_fld($A, +1, FLD_SRC, 1),
-                    bus_(&RV_Decoder.inst, 0),
+                    bus_(&RV_Decoder->inst, 0),
                     2,
                     2,
                     30,
@@ -2834,12 +2842,12 @@ riscv_build_emulator(emit_ctx *ctx)
     Emit(ctx, bus(bulk_dst), bus(RV->REGS), 4);
 
     busad $B = Label(ctx);
-    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 1), 2);
+    Emit(ctx, bus_rel_fld($B, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 1), 2);
     Emit(ctx, bus_rel_fld($B, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_B_RS1_X4), 1);
     Emit(ctx, bus(rs1), bus(RV->REGS), 4);
 
     busad $C = Label(ctx);
-    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder.inst, 2), 2);
+    Emit(ctx, bus_rel_fld($C, +1, FLD_SRC, 1), bus_(&RV_Decoder->inst, 2), 2);
     Emit(ctx, bus_rel_fld($C, +2, FLD_SRC, 0), bus_(HYPER, HYPERV_OP_C_RS2_X4), 1);
     Emit(ctx, bus(rs2), bus(RV->REGS), 4);
 

@@ -122,3 +122,15 @@ build $c/32-uart-hdlc-offload.elf: bcm2835_link $c/32-uart-hdlc-offload.o $c/pli
 build $c/32-uart-hdlc-offload.o: bcm2835_cc $c/32-uart-hdlc-offload.c
 
 default $c/32-uart-hdlc-offload.elf.xz
+
+# --------------------------------------------------------------------------------------------------
+# TARGET: 42-parallel
+
+build $c/42-parallel.elf.xz: bcm2835_xz $c/42-parallel.elf
+build $c/42-parallel.elf: bcm2835_link $c/42-parallel.o $c/plibdma.o $c/rv32ima_zicsr_zifencei.o $
+  bcm2835/libplatform.a bcm2835/libc.a | bcm2835/common.ld
+  ldflags_ext = -Tbcm2835/common.ld
+  libs = bcm2835/libgcc.a
+build $c/42-parallel.o: bcm2835_cc $c/42-parallel.c
+
+default $c/42-parallel.elf.xz
